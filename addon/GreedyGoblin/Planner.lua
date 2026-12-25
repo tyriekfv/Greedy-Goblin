@@ -1,0 +1,139 @@
+-- Greedy Goblin: "Make a plan". Decides what to do with every item in the bags (post, merchant, leave alone), puts those
+-- steps into the trade queue (Trade.lua) and adds the deals of the last market scan. Nothing here calls the auction
+-- house: the player presses Next for every buy and post, and every price is checked live before the press.
+local _, ns = ...
+local Settings = ns.Settings
+local FRESH = 20 * 60          -- a market scan older than this is made again first, when the server allows it
+local OLD = 3 * 3600           -- deals of a scan older than this are not queued: they are gone by now
+
+ns.PLAN_TIP = "Scans the market (once every 15 min at most), decides for every item in your bags whether to post it or sell it to a merchant, " ..
+    "and adds the best deals your budget allows. Then press Next once per action."
+
+-- what a deposit costs, about: 20% of the merchant price for 8 h, three times that for 24 h (used while it is at most 5% of
+-- the price, as in Trade.lua)
+local function Deposit(sell, market, qty)
+    local d = sell * qty * 0.2
+    return d * 3 <= market * qty * 0.05 and d * 3 or d
+end
+
+-- every item in the bags: { id, qty, market?, each, act, why }, best value first.
+-- act: post | vendor (the merchant button sells it) | none (left alone)
+function ns.BagPlan()
+    ns.ScanInventory()
+    local c, st, q = ns.Char(), Settings(), ns.TradeQueue()
+    local out = {}
+    for id, qty in pairs(c.bags) do
+        local name, _, quality, _, _, _, _, _, _, _, sell, class = GetItemInfo(id)
+        local e = { id = id, qty = qty, name = name or ("item " .. id), act = "none" }
+        sell = sell or 0
+        local market = ns.ValueOf(id)
+        local gear = class == 2 or class == 4
+        e.market, e.each = market, market or sell
+        if not name then e.why = "the game hasn't loaded this item yet"
+        elseif st.keep[id] then e.kept, e.why = true, "you keep it"
+        elseif c.bound[id] then e.each, e.why = 0, "soulbound"
+        elseif (q.de[id] or 0) > 0 then e.why = "bought to disenchant"
+        elseif (q.vendor[id] or 0) > (q.bagVendor and q.bagVendor[id] or 0) then e.act, e.each, e.why = "vendor", sell, "bought to sell to a merchant"
+        elseif quality == 0 then e.act, e.each, e.why = "vendor", sell, "junk: the merchant button sells it"
+        else
+            -- a listing that doesn't sell is posted again: expect deposit / sale rate in deposits
+            local rate = ns.SalesOf and ns.SalesOf(id)
+            local net = market and market * (1 - ns.AH_CUT) * qty - Deposit(sell, market, qty) / math.max(rate or 1, 0.05) or 0
+            if market and net > sell * qty then e.act, e.why = "post", "the auction house pays more than a merchant"
+            elseif sell > 0 and not gear then e.act, e.each, e.why = "vendor", sell, "a merchant pays more than the auction house after the cut and deposits"
+            else e.each, e.why = 0, gear and "gear that is not worth posting: decide yourself" or "no price known" end
+        end
+        table.insert(out, e)
+    end
+    table.sort(out, function(x, y)
+        local a, b = x.each * x.qty, y.each * y.qty
+        if a ~= b then return a > b end
+        return x.id < y.id
+    end)
+    return out
+end
+
+local function PostQueued(id)
+    for _, s in ipairs(ns.TradeQueue().steps) do if s.a == "post" and s.id == id then return s end end
+end
+ns.PostQueued = PostQueued
+local function AddPost(e)
+    if PostQueued(e.id) then return false end   -- also what was bought to resell: it has its own step
+    table.insert(ns.TradeQueue().steps, { a = "post", id = e.id, qty = e.qty, price = e.market, src = "bags", why = e.why })
+    return true
+end
+local function RemoveStep(step)
+    local steps = ns.TradeQueue().steps
+    for i, s in ipairs(steps) do if s == step then table.remove(steps, i); return end end
+end
+-- one item from the "My bags" tab: queue its post, or take it out again
+function ns.TogglePost(e)
+    if ns.TradeBusy() then return end
+    local s = PostQueued(e.id)
+    if s then RemoveStep(s) else AddPost(e) end
+    ns.TradePrepare()
+end
+function ns.ToggleKeep(id)
+    if ns.TradeBusy() then return end
+    local k = Settings().keep
+    k[id] = not k[id] or nil
+    local q = ns.TradeQueue()
+    if k[id] then
+        local s = PostQueued(id)
+        if s then RemoveStep(s) end
+        q.vendor[id] = nil
+        if q.bagVendor then q.bagVendor[id] = nil end
+    end
+    ns.TradePrepare()
+end
+
+-- the steps of a plan. The queue's own steps of the last plan are replaced; what the player bought or queued stays
+function ns.BuildPlan()
+    ns.planWanted = false
+    local q = ns.TradeQueue()
+    for i = #q.steps, 1, -1 do if q.steps[i].src == "bags" then table.remove(q.steps, i) end end
+    -- items marked for the merchant by the last plan: marked anew below (what was bought for a merchant stays marked)
+    for id, n in pairs(q.bagVendor or {}) do
+        local left = (q.vendor[id] or 0) - n
+        q.vendor[id] = left > 0 and left or nil
+    end
+    q.bagVendor = {}
+    local posts, sold = 0, 0
+    for _, e in ipairs(ns.BagPlan()) do
+        if e.act == "post" then if AddPost(e) then posts = posts + 1 end
+        elseif e.act == "vendor" then
+            local _, _, quality = GetItemInfo(e.id)
+            if quality ~= 0 then   -- grey items are sold by the merchant button anyway
+                local add = e.qty - (q.vendor[e.id] or 0)
+                if add > 0 then q.vendor[e.id], q.bagVendor[e.id] = e.qty, add end
+            end
+            sold = sold + 1
+        end
+    end
+    local m = GreedyGoblinDB.market and GreedyGoblinDB.market.latest
+    local fresh = m and time() - m.time < OLD
+    if fresh then ns.FindDeals(true) end
+    ns.planMsg = string.format("Plan made: %d to post, %d for a merchant%s.", posts, sold,
+        fresh and "" or "; no deals, because the market scan is " .. (m and "too old" or "missing"))
+    print("|cff33ff99Greedy Goblin|r " .. ns.planMsg)
+    ns.TradePrepare()
+end
+
+-- the button: a fresh scan first when one is due, then the plan (MarketScan.lua calls BuildPlan when it is read)
+function ns.MakePlan()
+    if ns.TradeBusy() then return end
+    local m = GreedyGoblinDB.market and GreedyGoblinDB.market.latest
+    local due = not m or time() - m.time > FRESH
+    if ns.ahOpen and (ns.marketBusy or ns.scanRequested) then
+        ns.planWanted = true
+        return print("|cff33ff99Greedy Goblin|r the plan is made when the scan is done.")
+    end
+    if ns.ahOpen and due and ns.MarketCooldown() <= 0 then
+        ns.RequestMarketScan()
+        if ns.scanRequested or ns.marketBusy then
+            ns.planWanted = true
+            return ns.TradeRefresh()
+        end
+    end
+    ns.BuildPlan()
+end

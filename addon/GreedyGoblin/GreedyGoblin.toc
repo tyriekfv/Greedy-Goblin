@@ -1,0 +1,29 @@
+## Interface: 16001
+## Title: Greedy Goblin
+## Notes: Auction house deals, plans, posting and profit tracking. /goblin
+## Version: 0.1.0
+## SavedVariables: GreedyGoblinDB
+## OptionalDeps: CraftAdvisor, TradeSkillMaster, Auctionator
+## IconTexture: Interface\Icons\INV_Misc_Coin_01
+
+Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
+Core.lua
+Inventory.lua
+Prices.lua
+Endings.lua
+Professions.lua
+MarketScan.lua
+LiveScan.lua
+AhLog.lua
+Ledger.lua
+Plan.lua
+Trade.lua
+Planner.lua
+UI.lua
+AHFrame.lua
+Pages.lua
+Switch.lua
+Commands.lua

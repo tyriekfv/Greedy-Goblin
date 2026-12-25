@@ -1,0 +1,7 @@
+<Bindings>
+    <Binding name="GREEDYGOBLIN_NEXT" header="GREEDYGOBLIN">
+        GreedyGoblin_TradeNext()
+    </Binding>
+    <Binding name="CLICK GreedyGoblinDEButton:LeftButton">
+    </Binding>
+</Bindings>
