@@ -98,6 +98,11 @@ function table(cols, rows, empty) {
     el("thead", {}, el("tr", {}, cols.map(c => el("th", { class: c[2] ? "" : "r", scope: "col" }, c[0])))),
     el("tbody", {}, rows.map(r => el("tr", {}, cols.map(c => el("td", { class: c[2] ? "" : "r" }, c[1](r))))))));
 }
+function sells(days) {
+  if (days === null || days === undefined) return el("span", { class: "dim" }, "?");
+  const h = days * 24, text = days === 0 ? "at once" : h < 1.5 ? "1 hour" : h < 36 ? Math.round(h) + " hours" : (days < 10 ? days.toFixed(1) : Math.round(days)) + " days";
+  return el("span", { class: days <= 1 ? "good" : days > 3 ? "bad" : "" }, text);
+}
 const day = d => new Date(d + "T12:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 
 // ---- charts ----
@@ -163,7 +168,7 @@ function line(days) {
 
 // ---- pages ----
 const KIND = { snipe: "Snipe", gap: "Gap flip", ending: "Good ending", de: "Disenchant", vendor: "To merchant", clear: "Buy out", plan: "Plan" };
-let D = null, version = -1, page = location.hash.slice(1), range = 7, asked = 0;
+let D = null, A = null, alertProblem = "", version = -1, page = location.hash.slice(1), range = 7, asked = 0;
 const tile = (label, value, note) => el("div", { class: "card tile" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value), el("div", { class: "note" }, note));
 const PAGES = {
   overview: ["Overview", () => {
@@ -185,10 +190,19 @@ const PAGES = {
     ];
   }],
   deals: ["Deals", () => [el("section", { class: "card" }, el("h2", {}, "Deals from the last scan"),
-      el("div", { class: "note" }, `Scanned ${ago(D.scan)}. Prices move: the addon checks the live price before each buy.`),
-      table([["Item", d => d.name, 1], ["Kind", d => KIND[d.kind] || d.kind, 1], ["Quantity", d => count(d.qty)], ["Buy up to", d => money(d.max)], ["Cost", d => money(d.cost)], ["Sells for", d => money(d.value)], ["Profit", d => signed(d.profit)], ["", d => d.done ? el("span", { class: "dim" }, "bought") : "", 1]], D.deals, "No deals. Press Make a plan in the addon to scan.")),
+      el("div", { class: "note" }, `Scanned ${ago(D.scan)}. Prices move: the addon checks the live price before each buy. "Sells in" is a guess from TSM's sales per day.`),
+      table([["Item", d => d.mats ? el("span", {}, d.name, el("span", { class: "dim" }, ` gives about ${d.mats}`)) : d.name, 1], ["Kind", d => KIND[d.kind] || d.kind, 1], ["Quantity", d => count(d.qty)], ["Buy up to", d => money(d.max)], ["Cost", d => money(d.cost)], ["Sells for", d => money(d.value)], ["Profit", d => signed(d.profit)], ["Sells in", d => sells(d.sells)], ["", d => d.done ? el("span", { class: "dim" }, "bought") : "", 1]], D.deals, "No deals. Press Make a plan in the addon to scan.")),
     el("section", { class: "card" }, el("h2", {}, "Left in the trade queue"),
       table([["Item", s => s.name, 1], ["Step", s => s.action === "buy" ? "Buy" : s.action === "post" ? "Post" : s.action === "cancel" ? "Cancel" : s.action, 1], ["Quantity", s => count(s.qty)], ["Price each", s => money(s.price)], ["Why", s => s.why, 1]], D.queue, "The queue is empty."))]],
+  alerts: ["Price alerts", () => {
+    const old = A && Date.now() / 1000 - A.checked > 9000;
+    return [el("section", { class: "card" }, el("h2", {}, "Worth a look right now"),
+      el("div", { class: "note" }, !A ? alertProblem || "Waiting for TSM's prices." : `TSM's prices of ${ago(A.checked)}` + (old ? ". They are old: is TSM's desktop app running?" : ", new ones about every hour. Uses your deal settings from the addon.")),
+      A ? table([["Item", a => el("span", {}, a.name, a.new ? el("b", { class: "good" }, "  new") : null), 1], ["What", a => ({ cheap: "Cheap: buy to resell", vendor: "Below merchant price", sell: "Dear: post yours" })[a.kind], 1],
+        ["Lowest now", a => money(a.now)], ["Normally", a => money(a.worth)], ["Profit about", a => el("span", {}, signed(a.profit), a.units > 1 ? el("span", { class: "dim" }, ` for ${count(a.units)}`) : null)],
+        ["Sold per day", a => a.soldDay ? count(Math.round(a.soldDay * 10) / 10) : ""], ["Auctions", a => count(a.auctions)], ["Since", a => ago(a.since)], ["", a => a.tooDear ? el("span", { class: "dim" }, "more than your gold") : "", 1]], A.alerts, "Nothing special right now.") : null,
+      el("p", { class: "note" }, "Profit of stackables is for 20 at most. TSM doesn't say how many are that cheap, so check in the addon before you buy. Green gear with random endings is left out: use Good endings for it. Windows notifications: right-click the coin next to the clock."))];
+  }],
   auctions: ["My auctions", () => {
     const guess = D.auctions.some(a => a.guess);
     return [el("section", { class: "card" }, el("h2", {}, `${money(D.cards.listed)} listed`),
@@ -219,7 +233,7 @@ const PAGES = {
 function draw() {
   if (!PAGES[page]) page = "overview";
   noTip();
-  $("nav").replaceChildren(...Object.entries(PAGES).map(([k, p]) => el("button", { role: "tab", "aria-selected": k === page, onclick: () => { location.hash = k; } }, p[0])));
+  $("nav").replaceChildren(...Object.entries(PAGES).map(([k, p]) => el("button", { role: "tab", "aria-selected": k === page, onclick: () => { location.hash = k; } }, p[0] + (k === "alerts" && A?.alerts.length ? ` ${A.alerts.length}` : ""))));
   if (!D) return;
   $("fresh").textContent = `Saved ${ago(D.saved)}`;
   $("fresh").title = "The game saves when you type /reload or log out. Addon " + D.addon;
@@ -233,7 +247,7 @@ async function check() {
   try {
     if ((await (await fetch("/api/version")).json()).version !== version) {
       const a = await (await fetch("/api/data")).json();
-      version = a.version; D = a.data;
+      version = a.version; D = a.data; A = a.alerts; alertProblem = a.alertProblem;
       if (D) draw(); else $("main").replaceChildren(el("p", { class: "empty" }, a.problem || "Reading your data..."));
     } else if (D) $("fresh").textContent = `Saved ${ago(D.saved)}`;
   } catch { version = -1; $("fresh").textContent = "The app is not running"; }

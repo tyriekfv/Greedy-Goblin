@@ -200,6 +200,24 @@ check("disenchant deal: 1 Green Sword at max 90s", srcs.de and srcs.de.id == 999
 check("snipe deal: 30 Silk at max 9s, to resell", srcs.snipe and srcs.snipe.id == 4306 and srcs.snipe.qty == 30 and srcs.snipe.use == "resell")
 check("deals sorted by profit per gold (vendor 160% first, then snipe, then DE)",
     q.steps[1].src == "vendor" and q.steps[2].src == "snipe" and q.steps[3].src == "de", q.steps[1].src)
+local function Found(src) for _, d in ipairs(ns.found) do if d.src == src then return d end end end
+local rate = tsm.DBRegionSoldPerDay
+local savedRate = rate[4306]
+rate[4306] = 60; ns.FindDeals(true)
+check("sells in: 30 at 60 a day is half a day", math.abs(Found("snipe").sells - 0.5) < 0.01 and ns.SellText(0.5) == "12 hours", Found("snipe").sells)
+check("sells in: a merchant buys at once", Found("vendor").sells == 0 and ns.SellText(0) == "at once")
+M.items[9998], M.items[20725] = { name = "War Helm", sell = 500, classID = 4, quality = 4, ilvl = 63 }, { name = "Nexus Crystal", commodity = true, quality = 4 }
+tsm.DBMarket[20725], tsm.Destroy[9998], rate[20725], tsm.DBRegionSaleRate[20725] = 9000, 14994, 5, 0.5
+local di = GreedyGoblinDB.market.latest.items
+di[9998] = { ladder = "9000:26", q = 26, n = 26, med = 9000 }
+local function Helm() ns.FindDeals(true); for _, d in ipairs(ns.found) do if d.id == 9998 then return d end end end
+local d = Helm()
+check("disenchant: 26 at 1.67 crystals each, on average 43", d and d.mats == 43 and d.mat == "Nexus Crystal", d and d.mats)
+check("disenchant: the crystals' sales count, not the gear's", d and math.abs(d.sells - 43.3 / 5) < 0.05 and d.why:find("sells in about 8.7 days"), d and d.sells)
+di[20725] = { ladder = "8000:10,9500:3", q = 13, n = 2, med = 8000 }; d = Helm()
+check("disenchant: 10 cheaper crystals sell before yours", math.abs(d.sells - 53.3 / 5) < 0.05, d.sells)
+di[20725], di[9998], rate[4306] = nil, nil, savedRate
+ns.FindDeals(true)
 local sb, ss = ns.budget, ns.spent
 ns.budget, ns.spent = 30000, 0     -- room for the vendor (2s) and snipe (2g70s) deals, not the 90s DE buy as well
 ns.FindDeals(true)

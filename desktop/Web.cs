@@ -47,7 +47,7 @@ static class Web
         });
         app.MapGet("/", () => Results.Content(page, "text/html; charset=utf-8"));
         app.MapGet("/api/version", () => Results.Json(new { version = store.Version }));
-        app.MapGet("/api/data", () => Results.Json(new { version = store.Version, problem = store.Problem, data = store.Report?.Data }));
+        app.MapGet("/api/data", () => Results.Json(new { version = store.Version, problem = store.Problem, data = store.Report?.Data, alerts = store.Alerts, alertProblem = store.AlertProblem }));
         app.MapGet("/api/prices", (string? q) =>
         {
             var words = (q ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);

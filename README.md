@@ -23,6 +23,8 @@ If you used CraftAdvisor, Greedy Goblin offers to take over its history and sett
 
 Shows your gold, sales, profit, deals, auctions and prices in your browser, without the game. It sits next to the clock and reads the file the game saves at every `/reload` and logout. It only reads, only this PC can open it, and nothing is sent anywhere. The addon works without it.
 
+It also reads the prices TSM's desktop app saves about once an hour and tells you with a Windows notification when something is far below what it sells for, below what a merchant pays, or when something you hold got dear. Right-click the coin to choose from which profit, or none.
+
 Double-click `install-app.cmd` (needs the .NET 8 SDK; the app has no other parts to download). It puts a "Greedy Goblin" shortcut on the desktop. Right-click the coin next to the clock for "Start with Windows" and "Exit".
 
 ## Development

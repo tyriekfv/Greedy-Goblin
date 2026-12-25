@@ -9,11 +9,25 @@ record SaleRow(string Name, double Bought, double Cost, double Sold, double Got,
 record SaleRange(int Days, List<SaleRow> Rows, double Profit, double Unknown);
 record LastSale(string Name, double Qty, double Got, double T, string Char);
 record Auction(string Char, string Name, double Qty, double? Unit, double? Market, double? SoldDay, bool Guess);
-record Deal(string Kind, string Name, double Qty, double Max, double Cost, double Value, double Profit, bool Done);
+record Deal(string Kind, string Name, double Qty, double Max, double Cost, double Value, double Profit, double? Sells, string? Mats, bool Done);
 record QueueStep(string Action, string Name, double Qty, double? Price, string Why);
 record Price(string Name, double? Now, double? Market, double? Region, double? SaleRate, double? SoldDay, double Listed);
 record ReportData(string Addon, double Saved, double Scan, Card Cards, List<Character> Characters, List<Day> Days, List<SaleRange> Sales,
     List<LastSale> LastSales, List<Auction> Auctions, double AuctionsAt, List<Deal> Deals, List<QueueStep> Queue);
+
+/// <summary>What the price alerts need to know of an item. Bought: when you last bought it. Held: in the bags and banks, without what is bound or kept.</summary>
+record Fact(string? Name, double Vendor, double Stack, bool Endings, double? ScanMin, List<(double Price, double Qty)> Ladder, double Listed, double Held, double Bought)
+{
+    /// <summary>Units listed below the market value at the last scan. It keeps only the cheapest prices: when all of those
+    /// are below market, everything beyond them counts too (BelowMarket in Trade.lua).</summary>
+    public double BelowMarket(double market)
+    {
+        double below = Ladder.Where(t => t.Price < market).Sum(t => t.Qty), all = Ladder.Sum(t => t.Qty);
+        return Ladder.Count > 0 && Ladder[^1].Price < market && Listed > all ? below + Listed - all : below;
+    }
+}
+/// <summary>The addon's settings for deals, in copper and parts of 1.</summary>
+record DealRules(double Snipe, double MinProfit, double Roi, double SaleRate, double SoldDay, double VendorMin, double MaxUnit);
 
 /// <summary>Works out what the dashboard shows from the addon's saved data, by the addon's own rules (Pages.lua).</summary>
 sealed partial class Report
@@ -21,8 +35,10 @@ sealed partial class Report
     const double Cut = 0.05;
     public ReportData Data { get; }
     public List<Price> Prices { get; } = new();
+    public Dictionary<string, Fact> Facts { get; } = new();
+    public DealRules Rules { get; }
 
-    readonly LuaTable db;
+    LuaTable db;
     readonly Dictionary<string, string> names = new();   // item id -> name
     readonly DateTimeOffset now;
 
@@ -43,6 +59,33 @@ sealed partial class Report
             new Card(chars.Sum(c => c.Gold), auctions.Sum(a => (a.Unit ?? 0) * a.Qty), auctions.Count, week.Profit, week.Rows.Sum(r => r.Got)),
             chars, Days(14), sales, LastSales(12), auctions, auctionsAt, Deals(), Queue());
         FillPrices();
+        var s = db.Table("settings");
+        Rules = new DealRules(s.Num("snipePct", 70) / 100, s.Num("minProfit", 500), s.Num("minRoi", 15) / 100, s.Num("minSaleRate", 10) / 100,
+            s.Num("minSoldDay", 1), s.Num("vendorMinProfit", 50), s.Num("maxBuyUnit"));
+        FillFacts();
+        db = LuaTable.Empty;   // 10 MB that nobody needs any more
+    }
+
+    void FillFacts()
+    {
+        var held = new Dictionary<string, double>();
+        var bought = new Dictionary<string, double>();
+        foreach (var e in db.Table("ahLog").Tables)
+            if (e.Text("kind") is "bought" or "buyout") bought[Key(e.Num("id"))] = Math.Max(bought.GetValueOrDefault(Key(e.Num("id"))), e.Num("t"));
+        var keep = db.Table("settings").Table("keep");
+        foreach (var c in db.Table("chars").Tables)
+            foreach (var place in new[] { "bags", "bank" })
+                foreach (var (id, n) in c.Table(place).Map)
+                    if (n is double qty && !c.Table("bound").Is(id) && !keep.Is(id)) held[id] = held.GetValueOrDefault(id) + qty;
+        var scan = db.Table("market").Table("latest").Table("items");
+        foreach (var (id, v) in db.Table("items").Map)
+        {
+            if (v is not LuaTable i) continue;
+            var now = scan.Table(id);
+            var ladder = (now.Text("ladder") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(t => t.Split(':'))
+                .Where(t => t.Length == 2 && double.TryParse(t[0], out _) && double.TryParse(t[1], out _)).Select(t => (double.Parse(t[0]), double.Parse(t[1]))).ToList();
+            Facts[id] = new Fact(names.GetValueOrDefault(id), i.Num("vendorSell"), i.Num("stack", 1), now["v"] != null, now.NumOrNull("min"), ladder, now.Num("q"), held.GetValueOrDefault(id), bought.GetValueOrDefault(id));
+        }
     }
 
     static string Key(double id) => ((long)id).ToString();
@@ -197,8 +240,18 @@ sealed partial class Report
         return found.Table("list").Tables.Where(d => d.Text("a") == "buy" && (d.Text("src") != "gap" || d.Num("profit") >= least)).Select(d =>
         {
             var id = Key(d.Num("id"));
-            return new Deal(d.Text("src") ?? "", NameOf(d, id), d.Num("qty", 1), d.Num("max"), d.Num("cost"), d.Num("value"), d.Num("profit"), bought.Contains(id));
+            return new Deal(d.Text("src") ?? "", NameOf(d, id), d.Num("qty", 1), d.Num("max"), d.Num("cost"),
+                d.Text("src") is "vendor" or "de" ? (d.Num("cost") + d.Num("profit")) / Math.Max(1, d.Num("qty", 1)) : d.Num("value"), d.Num("profit"),
+                SellDays(d, id), d.NumOrNull("mats") is double n ? $"{n:0} {d.Text("mat") ?? "materials"}" : null, bought.Contains(id));
         }).OrderBy(d => d.Done).ThenByDescending(d => d.Profit).ToList();
+    }
+
+    /// <summary>Days until all of it is sold: worked out by the addon with the scan (Trade.lua); from an older one only roughly.</summary>
+    double? SellDays(LuaTable d, string id)
+    {
+        if (d.NumOrNull("sells") is double days) return days;
+        if (d.Text("src") == "vendor") return 0;
+        return d.Text("src") is "snipe" or "gap" && db.Table("items").Table(id).NumOrNull("soldDay") is double perDay && perDay > 0 ? d.Num("qty", 1) / perDay : null;
     }
 
     List<QueueStep> Queue() => db.Table("queue").Table("steps").Tables.Select(s =>

@@ -916,6 +916,61 @@ local function CheckPlanBuys(scan)
     return gone
 end
 
+---------------------------------------------------------------------------
+-- How long a deal takes to sell: what is listed cheaper + what you bring, against the units sold per day (TSM, region).
+-- Disenchant deals count the dust, essences, shards or crystals that come out, not the gear
+---------------------------------------------------------------------------
+-- the main material by item level (up to, green armor, green weapon, blue); epics give the blue's shard, from 56 Nexus Crystal
+local MATS = {
+    { 15, 10940, 10938, 10978 }, { 25, 10940, 10939, 10978 }, { 30, 11083, 10939, 11084 }, { 35, 11083, 11134, 11138 }, { 40, 11137, 11135, 11139 },
+    { 45, 11137, 11174, 11177 }, { 50, 11176, 11175, 11178 }, { 55, 11176, 16202, 14343 }, { 9999, 16204, 16203, 14344 },
+}
+local NEXUS = 20725
+-- the material's item id, and about how many of it one item gives
+local function Material(id)
+    local _, _, quality, level, _, _, _, _, _, _, _, class = GetItemInfo(id)
+    if not (quality and level) then return end
+    local mat
+    for _, m in ipairs(MATS) do
+        if level <= m[1] then mat = quality >= 3 and m[4] or class == 2 and m[3] or m[2]; break end
+    end
+    if quality == 4 and level >= 56 then mat = NEXUS end
+    local worth, price = Tsm("Destroy", id), Tsm("DBMarket", mat)
+    return mat, worth and price and price > 0 and worth / price or nil
+end
+-- fills in d.sells (days), and d.mat, d.mats for disenchant deals; nothing when the sales aren't known
+local function AddSellTime(d, scan)
+    if d.src == "vendor" then d.sells = 0; return end
+    local id, n, it = d.id, d.qty, scan.items[d.id]
+    local ahead = 0
+    if d.src == "de" then
+        local mat, each = Material(id)
+        if not each then return end
+        id, n = mat, each * d.qty
+        local known = GreedyGoblinDB.items and GreedyGoblinDB.items[mat]
+        d.mat, d.mats = GetItemInfo(mat) or known and known.name, math.floor(n + 0.5)
+        local listed, value = scan.items[mat], ns.ValueOf(mat)
+        if listed and value then ahead = BelowMarket(listed, Ladder(listed.ladder), value) end
+    elseif d.src == "snipe" and it and d.value then
+        ahead = math.max(0, BelowMarket(it, Ladder(it.ladder), d.value) - d.qty)
+    end
+    local _, perDay = ns.SalesOf(id)
+    if d.var and perDay and it and it.v and (it.n or 0) > 0 then   -- the sales are those of all endings: this one's part of them
+        local part = 0
+        for _, t in ipairs(Ladder(it.v[d.var])) do part = part + t[2] end
+        perDay = perDay * math.min(1, math.max(part, 1) / it.n)
+    end
+    if perDay and perDay > 0 then d.sells = (ahead + n) / perDay end
+end
+function ns.SellText(days)
+    if not days then return "?" end
+    if days == 0 then return "at once" end
+    local h = days * 24
+    if h < 1.5 then return "1 hour" end
+    if h < 36 then return string.format("%d hours", math.floor(h + 0.5)) end
+    return string.format(days < 10 and "%.1f days" or "%.0f days", days)
+end
+
 local DEAL = { snipe = true, gap = true, de = true, vendor = true, ending = true }   -- the kinds of deal (step.src)
 
 function ns.FindDeals(quiet)
@@ -991,7 +1046,12 @@ function ns.FindDeals(quiet)
     -- every deal found, for the deal tabs (Pages.lua): copies, the queue changes its own steps
     ns.found, ns.foundAt = {}, scan.time
     for _, l in ipairs({ deals, small }) do
-        for _, d in ipairs(l) do local c = {}; for k, v in pairs(d) do c[k] = v end; table.insert(ns.found, c) end
+        for _, d in ipairs(l) do
+            AddSellTime(d, scan)
+            if d.mats then d.why = d.why .. ", about " .. d.mats .. " " .. (d.mat or "materials") .. " in all" end
+            if d.sells and d.sells > 0 then d.why = d.why .. ", sells in about " .. ns.SellText(d.sells) end
+            local c = {}; for k, v in pairs(d) do c[k] = v end; table.insert(ns.found, c)
+        end
     end
     table.sort(ns.found, function(x, y) return x.profit > y.profit end)
     for _, d in ipairs(ns.found) do d.name = d.name or GetItemInfo(d.id) end   -- the desktop app has only what is saved

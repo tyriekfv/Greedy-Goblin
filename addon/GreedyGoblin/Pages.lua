@@ -176,12 +176,15 @@ local function CreateDeals(kind)
         p.sum:SetPoint("TOPLEFT", 4, -22)
         local go = FlatButton(p, "Open the trade queue", 150, 26, function() ns.SelectAHPage("queue") end, nil, true)
         go:SetPoint("TOPRIGHT", 0, -4)
-        p.list = List(p, { { "Item", 250 }, { "Qty", 55, "RIGHT" }, { "Buy up to", 105, "RIGHT" }, { ABOUT[kind][2], 105, "RIGHT" },
-            { "Cost", 105, "RIGHT" }, { "Profit about", 110, "RIGHT" } }, function(r, d)
+        p.list = List(p, { { "Item", 215 }, { "Qty", 50, "RIGHT" }, { "Buy up to", 95, "RIGHT" }, { ABOUT[kind][2], 95, "RIGHT" },
+            { "Cost", 100, "RIGHT" }, { "Profit about", 95, "RIGHT" }, { "Sells in", 80, "RIGHT" } }, function(r, d)
             local c = r.cells
-            c[1]:SetText(ns.StepName(d)); c[2]:SetText(tostring(d.qty)); c[3]:SetText(Money(d.max))
-            local worth = kind == "vendor" and select(11, GetItemInfo(d.id)) or kind == "de" and (d.profit / d.qty + d.cost / d.qty) or d.value
+            -- after a restart the game may not know the item yet: the name saved with the deal
+            local name = d.name and not GetItemInfo(d.id) and d.name .. (d.var and " " .. (ns.EndingName(d.var) or "") or "") or ns.StepName(d)
+            c[1]:SetText(name); c[2]:SetText(tostring(d.qty)); c[3]:SetText(Money(d.max))
+            local worth = (kind == "vendor" or kind == "de") and math.floor((d.profit + d.cost) / d.qty + 0.5) or d.value
             c[4]:SetText(worth and Money(worth) or "?"); c[5]:SetText(Money(d.cost)); c[6]:SetText(GREEN .. Money(d.profit) .. "|r")
+            c[7]:SetText((not d.sells and GREY or d.sells <= 1 and GREEN or d.sells > 3 and RED or "|cffffffff") .. ns.SellText(d.sells) .. "|r")
             local on = ns.QueuedDeal(d) ~= nil
             Short(r.add, on and "Queued" or "Add", on)
         end)

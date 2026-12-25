@@ -129,6 +129,12 @@ win.tabs.prices:Click()
 win.pages.prices.box:SetText("wri"); win.pages.prices.Refresh()
 check("prices: found by part of the name", win.pages.prices.list.data[1] and win.pages.prices.list.data[1].id == 7010 and #win.pages.prices.list.data == 1)
 win.tabs.settings:Click()
+local before, beforeAt = ns.found, ns.foundAt
+ns.found, ns.foundAt = { { a = "buy", src = "vendor", id = 987654, name = "Powder", qty = 2541, max = 120, cost = 304003, value = 119, profit = 13622 } }, time()
+ns.SelectAHPage("vendor")
+local cells = win.pages.vendor.list.rows[1].cells
+check("to merchant: what the merchant pays, not the market value; the saved name", cells[4]:GetText() == ns.Money(125) and cells[1]:GetText() == "Powder", cells[4]:GetText() .. " " .. cells[1]:GetText())
+ns.found, ns.foundAt = before, beforeAt
 ns.SelectAHPage("gap")
 win.pages.gap.more:Click(); check("gap flips: + raises the least profit", ns.Settings().gapProfit == 1000 and win.pages.gap.least:GetText() == ns.Money(1000))
 win.pages.gap.less:Click(); win.pages.gap.less:Click(); check("gap flips: - lowers it, to 5s at most", ns.Settings().gapProfit == 500)
