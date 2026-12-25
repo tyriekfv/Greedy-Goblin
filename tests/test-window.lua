@@ -143,6 +143,24 @@ ns.SelectAHPage("gap")
 win.pages.gap.more:Click(); check("gap flips: + raises the least profit", ns.Settings().gapProfit == 1000 and win.pages.gap.least:GetText() == ns.Money(1000))
 win.pages.gap.less:Click(); win.pages.gap.less:Click(); check("gap flips: - lowers it, to 5s at most", ns.Settings().gapProfit == 500)
 ns.SelectAHPage("settings")
+check("size: 140% to start with", win:GetScale() == 1.4 and win.pages.settings.nums.uiSize.text:GetText() == "140%", win:GetScale())
+win.pages.settings.nums.uiSize.plus:Click()
+check("size: + makes the whole window larger at once", win:GetScale() == 1.5, win:GetScale())
+do
+    local at
+    rawset(win, "SetPoint", function(_, _, _, _, x, y) at = { x, y } end)
+    ns.Settings().ahPos = { "TOPLEFT", "TOPLEFT", 150, -300 }
+    ns.ApplySize()
+    check("size: a place saved at 100% stays the same place", at[1] == 100 and at[2] == -200, at[1])
+    rawset(UIParent, "GetWidth", function() return 1300 end); rawset(UIParent, "GetHeight", function() return 768 end)
+    ns.ApplySize()
+    check("size: never larger than the screen", win:GetScale() == 1.2, win:GetScale())
+    win.pages.settings.nums.uiSize.minus:Click()
+    check("size: - works at once from there", win:GetScale() == 1.1, win:GetScale())
+    rawset(UIParent, "GetWidth", nil); rawset(UIParent, "GetHeight", nil); rawset(win, "SetPoint", nil)
+    ns.Settings().ahPos, ns.Settings().uiSize = nil, nil
+    ns.ApplySize()
+end
 win.pages.settings.nums.gapPct.plus:Click()
 check("settings: + changes the value", ns.Settings().gapPct == 25)
 for _ = 1, 30 do win.pages.settings.nums.gapPct.minus:Click() end

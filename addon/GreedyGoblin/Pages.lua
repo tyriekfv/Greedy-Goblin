@@ -359,6 +359,7 @@ end
 ---------------------------------------------------------------------------
 local function Pct(v) return v .. "%" end
 local NUMBERS = {
+    { "uiSize", "Size of this window and its text", 10, 80, ns.MaxSize, function(v) return math.min(v, ns.MaxSize()) .. "%" end, ns.ApplySize },
     { "budgetPct", "Gold deals may use per visit", 10, 10, 100, Pct },
     { "minProfit", "Least profit of a deal (gap flips: on their tab)", 100, 100, 100000, Money },
     { "minRoi", "Least profit compared to the cost", 5, 5, 100, Pct },
@@ -389,7 +390,9 @@ local function CreateSettings(w)
         t:SetText(n[2])
         local function Change(by)
             local s = Settings()
-            s[key] = math.max(lo, math.min(hi, (tonumber(s[key]) or lo) + by))
+            local most = type(hi) == "function" and hi() or hi
+            s[key] = math.max(lo, math.min(most, math.min(tonumber(s[key]) or lo, most) + by))
+            if n[7] then n[7]() end
             p.Refresh()
         end
         local minus = FlatButton(row, "-", 24, 20, function() Change(-step) end)

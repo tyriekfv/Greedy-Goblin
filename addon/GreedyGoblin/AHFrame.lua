@@ -439,6 +439,26 @@ local function Footer()
     win.scan:SetAlpha(off and 0.45 or 1)
 end
 
+-- the size setting: everything in the window grows with it. Never larger than the screen
+function ns.MaxSize()
+    local sw, sh = UIParent:GetWidth() or 0, UIParent:GetHeight() or 0
+    if sw <= 0 or sh <= 0 then return 200 end
+    return math.max(50, math.min(200, math.floor(math.min(sw / (W + SIDE), sh / H) * 0.97 * 10) * 10))
+end
+function ns.UiScale() return math.min(tonumber(Settings().uiSize) or 100, ns.MaxSize()) / 100 end
+-- offsets count in the window's own scale: a place saved at another size is converted, so its corner stays put
+local function PlaceWindow(w)
+    if InCombatLockdown() then return end
+    local scale, pos = ns.UiScale(), Settings().ahPos
+    w:SetScale(scale)
+    w:ClearAllPoints()
+    if type(pos) == "table" and pos[1] then
+        local k = (pos[5] or 1) / scale
+        w:SetPoint(pos[1], UIParent, pos[2], (pos[3] or 0) * k, (pos[4] or 0) * k)
+    else w:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 36 / scale, -100 / scale) end
+end
+function ns.ApplySize() if win then PlaceWindow(win) end end
+
 local function CreateAHWindow()
     local w = CreateFrame("Frame", "GreedyGoblinAHFrame", UIParent)
     w:Hide()
@@ -454,14 +474,12 @@ local function CreateAHWindow()
     edge:SetPoint("BOTTOMRIGHT", 1, -1)
     edge:SetColorTexture(unpack(C.line))
     Fill(w, C.bg)
-    local pos = Settings().ahPos
-    if type(pos) == "table" and pos[1] then w:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-    else w:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 36, -100) end
+    PlaceWindow(w)
     w:SetScript("OnDragStart", function(self) if not InCombatLockdown() then self:StartMoving() end end)
     w:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
         local point, _, rel, x, y = self:GetPoint(1)
-        Settings().ahPos = { point, rel, x, y }
+        Settings().ahPos = { point, rel, x, y, self:GetScale() }
     end)
 
     local top = Box(w, C.bar, W + SIDE, 34)

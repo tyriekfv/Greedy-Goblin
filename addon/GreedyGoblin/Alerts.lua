@@ -56,6 +56,7 @@ local MOST, STAY, W, H = 4, 8, 380, 44
 local boxes, anchor = {}, nil
 local function Place(box, i)
     box:ClearAllPoints()
+    box:SetScale(ns.UiScale())
     box:SetPoint("TOP", anchor, "TOP", 0, -(i - 1) * (H + 4))
 end
 local function Anchor()

@@ -130,6 +130,7 @@ StaticPopupDialogs["GREEDYGOBLIN_SAVE"] = {
 ns.MAX_SCANS = 3              -- upper limit of the scansToKeep setting
 local DEFAULTS = {
     trackSellers = false, scansToKeep = 3,
+    uiSize = 140,             -- size of our window, its text and the popups, in %
     openFirst = true,         -- our auction house window opens first (AHFrame.lua); false: only its button is shown
     -- trade queue (Trade.lua); money in copper
     minProfit = 500,         -- a snipe / disenchant deal must make at least this much (5s) ...
