@@ -508,7 +508,7 @@ M.owned = { { 901, 2318, 10, 10000 }, { 902, 4306, 5, 2500 } }
 Open()
 ca.tabs.auctions:Click()
 local rows, before = ca.pages.auctions.list.rows, #M.calls
-check("my auctions: both listed", rows[1].entry and rows[1].entry.auction == 901 and rows[2].entry.auction == 902)
+check("my auctions: both listed", rows[1].entry and rows[1].entry.auctions[1] == 901 and rows[2].entry.auctions[1] == 902)
 rows[2].cancel:Click()
 check("cancel: the first press only asks", #M.calls == before and rows[2].cancel.label:GetText() == "Sure?")
 M.Run(2)

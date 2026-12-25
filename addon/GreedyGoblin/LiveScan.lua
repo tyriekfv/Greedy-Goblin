@@ -7,6 +7,7 @@
 -- item's live entry instead of the snapshot when it is newer.
 -- (A full scan is a snapshot the server refreshes rarely; this is the price right now.)
 local _, ns = ...
+local GetItemInfo = ns.GetItemInfo
 local Market = ns.Market
 
 local LIVE_KEEP = 3 * 86400   -- live entries older than this are dropped at the next refresh

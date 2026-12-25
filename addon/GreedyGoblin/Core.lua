@@ -18,6 +18,7 @@
 --   UI.lua           save, status, minimap icon
 --   AHFrame.lua      the window: sidebar, trade queue, my auctions; at the AH in place of the game's
 --   Pages.lua        the other tabs: dashboard, deals, my bags, sales, prices, settings
+--   Browse.lua       the Browse tab: search the auction house with filters and buy by hand
 --   Switch.lua       takes over from CraftAdvisor (its data, its key binding)
 --   Commands.lua     /goblin slash commands
 
@@ -72,7 +73,30 @@ end
 
 function ns.Money(c)
     if not c then return "?" end
-    return GetCoinTextureString and GetCoinTextureString(math.floor(c)) or tostring(c)
+    if c ~= c or c == math.huge or c == -math.huge then return "?" end
+    if c < 0 then return "-" .. ns.Money(-c) end      -- the game's function raises an error for a negative amount
+    c = math.floor(c)
+    local coins = C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString or GetCoinTextureString
+    if coins then
+        local ok, text = pcall(coins, c)
+        if ok and text then return text end           -- whatever it doesn't like: plain text below, never an error
+    end
+    local g, s = math.floor(c / 10000), math.floor(c / 100) % 100
+    return (g > 0 and g .. "g " or "") .. ((g > 0 or s > 0) and s .. "s " or "") .. c % 100 .. "c"
+end
+
+-- newer clients only have the C_Item version; other addons sometimes put the old name back, so never count on it
+-- What the game answered once is remembered until the next reload: with the thousands of items of a market scan it can forget
+-- some again, and deals with those items came and went between two looks at the same scan
+local known, unpack = {}, unpack or table.unpack
+local function Remember(id, ...)
+    if (...) ~= nil then known[id] = { n = select("#", ...), ... } end
+    return ...
+end
+function ns.GetItemInfo(id)
+    local k = id and known[id]
+    if k then return unpack(k, 1, k.n) end
+    return Remember(id, (C_Item and C_Item.GetItemInfo or GetItemInfo)(id))
 end
 
 function ns.AgoText(t)
@@ -122,6 +146,8 @@ local DEFAULTS = {
     autoPlan = false,        -- every market scan also plans the bags, not only the deals
     postDuration = 3,        -- longest posting time: 1 = 2 h, 2 = 8 h, 3 = 24 h (8 h when 24 h costs a big deposit, Trade.lua)
 }
+
+ns.DEFAULTS = DEFAULTS
 
 function ns.Settings()
     local s = GreedyGoblinDB.settings

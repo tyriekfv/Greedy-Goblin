@@ -8,6 +8,7 @@
 -- the skill's scripts archive every scan into separate files after a Reload,
 -- so history lives outside the game and this file stays small.
 local _, ns = ...
+local GetItemInfo = ns.GetItemInfo
 local Market = ns.Market
 
 local MAX_ITEM_SELLERS = 10      -- per item: the biggest sellers kept by name
@@ -60,6 +61,21 @@ function ns.PriceStats(list, most)
     }
 end
 
+-- the game loads names and merchant prices of items it hasn't seen yet only when asked, and deals can't be judged without
+-- them. Asks for all of them, then runs done(): when all are there, when no more came for 3 s, or after 20 s
+local function LoadItems(items, done)
+    local least, since, start = math.huge, GetTime(), GetTime()
+    local function Look()
+        local missing = 0
+        for id in pairs(items) do if not GetItemInfo(id) then missing = missing + 1 end end   -- asking also requests it
+        local now = GetTime()
+        if missing < least then least, since = missing, now end
+        if missing == 0 or now - since >= 3 or now - start >= 20 then return done() end
+        C_Timer.After(0.5, Look)
+    end
+    Look()
+end
+
 -- ends: how many gear listings there were and for how many the ending could be read
 local function FinishMarket(acc, numListings, startedAt, ends)
     local m = Market()
@@ -109,12 +125,14 @@ local function FinishMarket(acc, numListings, startedAt, ends)
     m.older = (#older > 0) and older or nil
     m.latest = { time = now, listings = numListings, itemCount = itemCount, seconds = now - startedAt, items = items,
                  sellers = track and bySeller or nil, by = ns.replicateBy, ends = ends }
-    pcall(ns.LearnEndings, items)
-    ns.marketBusy = false
     print(string.format("|cff33ff99Greedy Goblin|r market scan saved: %d listings, %d items. Gear endings read: %d of %d.", numListings, itemCount,
         ends.read, ends.gear))
     -- queue the deals in this scan, and the bags too when a plan was asked for (Planner.lua)
-    if ns.planWanted or ns.Settings().autoPlan then pcall(ns.BuildPlan) elseif ns.FindDeals then pcall(ns.FindDeals, true) end
+    LoadItems(items, function()
+        pcall(ns.LearnEndings, items)
+        ns.marketBusy = false
+        if ns.planWanted or ns.Settings().autoPlan then pcall(ns.BuildPlan) elseif ns.FindDeals then pcall(ns.FindDeals, true) end
+    end)
 end
 
 -- REPLICATE_ITEM_LIST_UPDATE fires many times for one full scan (again each time the client loads

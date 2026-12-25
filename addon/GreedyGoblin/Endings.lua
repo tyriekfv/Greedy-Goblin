@@ -7,6 +7,7 @@
 -- The ending is in the item link: the list of bonus IDs (fields 13 and up; 12727 = "of the Tiger" on any item), or the old
 -- suffix field 7. Its key is that number as text; "" = the item without an ending; "?" = there is one, but it isn't known.
 local _, ns = ...
+local GetItemInfo = ns.GetItemInfo
 
 ns.MAX_SAME_ENDING = 5        -- never hold more than this many of one item with one ending (bags + auctions)
 local DAY = 86400

@@ -6,7 +6,7 @@
 -- nothing of TSM or the game is changed.
 -- If our window can't be built, the game's window is left alone.
 --
--- Protected calls: Next (Trade.lua) and the Cancel button of "My auctions" below. One call per click, made in the click.
+-- Protected calls: Next (Trade.lua), the Buy buttons of Browse (Browse.lua) and the Cancel button of "My auctions" below. One call per click, made in the click.
 local _, ns = ...
 local Settings, Money = ns.Settings, ns.Money
 
@@ -102,7 +102,7 @@ local function FlatButton(parent, text, w, h, onClick, tip, main, title)
 end
 
 -- a list with columns { title, width, justify }, scrolled with the mouse wheel. fill(row, entry) writes row.cells.
--- An entry's id gives the icon and the item tooltip, its why a line in the tooltip.
+-- An entry's id gives the icon and the item tooltip (link or key: of exactly that version), its why a line in the tooltip.
 local function List(parent, cols, fill, most)
     local ROWS = most or ROWS
     local l = { rows = {}, offset = 0, data = {} }
@@ -131,7 +131,8 @@ local function List(parent, cols, fill, most)
             local e = self.entry
             if not e then return end
             GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
-            if e.id then pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. e.id) elseif not e.why then return end
+            if e.key and GameTooltip.SetItemKey then pcall(GameTooltip.SetItemKey, GameTooltip, e.key.itemID, e.key.itemLevel or 0, e.key.itemSuffix or 0)
+            elseif e.id then pcall(GameTooltip.SetHyperlink, GameTooltip, e.link or "item:" .. e.id) elseif not e.why then return end
             if e.why then GameTooltip:AddLine(e.why, 0.6, 0.9, 0.7, true) end
             GameTooltip:Show()
         end)
@@ -163,6 +164,27 @@ local function List(parent, cols, fill, most)
     parent:EnableMouseWheel(true)
     parent:SetScript("OnMouseWheel", function(_, delta) l.offset = l.offset - delta * 3; l.Draw() end)
     return l
+end
+
+-- a text box; hint: grey text while it is empty. onChange runs on every change, onEnter on Enter
+local function Input(parent, w, h, hint, onChange, onEnter)
+    local back = Box(parent, C.card, w, h)
+    local e = CreateFrame("EditBox", nil, back)
+    e.back = back
+    e:SetPoint("TOPLEFT", 6, 0)
+    e:SetSize(w - 12, h)
+    e:SetFontObject("GameFontHighlight")
+    e:SetAutoFocus(false)
+    local ghost = Text(back, "GameFontDisableSmall", w - 12)
+    ghost:SetPoint("LEFT", 6, 0)
+    ghost:SetText(hint or "")
+    e:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    e:SetScript("OnEnterPressed", function(self) self:ClearFocus(); if onEnter then onEnter() end end)
+    e:SetScript("OnTextChanged", function(self)
+        if (self:GetText() or "") == "" then ghost:Show() else ghost:Hide() end
+        if onChange then onChange() end
+    end)
+    return e
 end
 
 local function Page(w)
@@ -267,7 +289,8 @@ local function CreateAuctionsPage(w)
     p.sum:SetPoint("LEFT", again, "RIGHT", 12, 0)
 
     local sure   -- the auction whose Cancel was pressed once
-    p.list = List(p, { { "Item", 330 }, { "Qty", 60, "RIGHT" }, { "Your price", 125, "RIGHT" }, { "Market", 125, "RIGHT" }, { "Of market", 80, "RIGHT" } },
+    local gone = {}   -- cancelled by us: the server may still list them for a moment
+    p.list = List(p, { { "Item", 270 }, { "Qty", 50, "RIGHT" }, { "Your price", 110, "RIGHT" }, { "Market", 110, "RIGHT" }, { "Really sells for", 110, "RIGHT" }, { "Of market", 70, "RIGHT" } },
         function(r, a)
             local c = r.cells
             local market
@@ -276,9 +299,13 @@ local function CreateAuctionsPage(w)
             c[2]:SetText(tostring(a.qty))
             c[3]:SetText(a.unit and Money(a.unit) or "bid only")
             c[4]:SetText(market and Money(market) or "?")
+            -- what buyers paid on average in the region: a few joke listings can pull the market value far up
+            local avg = not a.var and ns.HasTSM() and ns.TsmPrice("DBRegionSaleAvg", a.id)
+            c[5]:SetText(avg and Money(avg) or "?")
             local pct = market and market > 0 and a.unit and a.unit / market * 100
-            c[5]:SetText(pct and string.format("%s%.0f%%|r", pct > 105 and "|cffff8a65" or "|cff5fd38d", pct) or "")
-            r.cancel.label:SetText(sure == a.auction and "Sure?" or "Cancel")
+            -- orange: above market. Green: at market. Far below it: no colour, that is neither good nor bad by itself
+            c[6]:SetText(pct and string.format("%s%.0f%%|r", pct > 105 and "|cffff8a65" or pct >= 90 and "|cff5fd38d" or "|cffffffff", pct) or "")
+            r.cancel.label:SetText(sure == a.auctions[1] and "Sure?" or "Cancel")
         end)
     p.list.head:SetPoint("TOPLEFT", 0, -50)
     p.list.empty:SetText("You have no active auctions.")
@@ -286,27 +313,48 @@ local function CreateAuctionsPage(w)
         r.cancel = FlatButton(r, "Cancel", 64, 16, function()
             local a = r.entry
             if not a then return end
-            if sure ~= a.auction then sure = a.auction; return p.list.Draw() end
+            local auction = a.auctions[1]
+            if not auction then return end
+            if sure ~= auction then sure = auction; return p.list.Draw() end
             sure = nil
             local phase = ns.trade.phase
             if phase ~= "idle" and phase ~= "ready" then
                 p.list.Draw()
                 return print("Greedy Goblin: wait until the trade queue's current action is done")
             end
-            C_AuctionHouse.CancelAuction(a.auction)
-            p.list.Draw()
-        end, "Cancels this auction: the deposit is lost and the items come back by mail. Asks once more.")
+            C_AuctionHouse.CancelAuction(auction)
+            gone[auction] = true
+            p.Refresh()
+        end, "Cancels one auction of this line: the deposit is lost and the items come back by mail. Asks once more.")
         r.cancel:SetPoint("RIGHT", -8, 0)
     end
 
     function p.Refresh()
-        local list, total = {}, 0
+        -- the same item at the same price: one line
+        local list, by, total, n = {}, {}, 0, 0
         for _, a in ipairs(ns.OwnAuctions()) do
-            table.insert(list, { auction = a[1], id = a[2], qty = a[3], unit = a[4], var = a[5], name = ns.FullName(a[2], a[5]) })
-            total = total + (a[4] or 0) * a[3]
+            if not gone[a[1]] then
+                local key = a[2] .. ":" .. (a[5] or "") .. ":" .. (a[4] or 0)
+                local e = by[key]
+                if not e then
+                    e = { auctions = {}, id = a[2], qty = 0, unit = a[4], var = a[5], name = ns.FullName(a[2], a[5]) }
+                    by[key] = e
+                    table.insert(list, e)
+                end
+                table.insert(e.auctions, a[1])
+                e.qty, total, n = e.qty + a[3], total + (a[4] or 0) * a[3], n + 1
+            end
         end
-        table.sort(list, function(x, y) if x.name ~= y.name then return x.name < y.name end return x.auction < y.auction end)
-        p.sum:SetText(#list > 0 and string.format("%d auction(s), listed for %s", #list, Money(total)) or "")
+        for _, e in ipairs(list) do
+            table.sort(e.auctions)
+            if #e.auctions > 1 then e.why = #e.auctions .. " auctions. Cancel takes back one at a time." end
+        end
+        table.sort(list, function(x, y)
+            if x.name ~= y.name then return x.name < y.name end
+            if x.unit ~= y.unit then return (x.unit or 0) < (y.unit or 0) end
+            return x.auctions[1] < y.auctions[1]
+        end)
+        p.sum:SetText(n > 0 and string.format("%d auction(s), listed for %s", n, Money(total)) or "")
         p.list.data = list
         p.list.Draw()
     end
@@ -316,7 +364,7 @@ end
 ---------------------------------------------------------------------------
 -- The tabs. Pages.lua adds the others; `at` puts one before the tab with that key. create(w) returns a page with .Refresh()
 ---------------------------------------------------------------------------
-ns.ui = { C = C, W = W, Fill = Fill, Box = Box, Text = Text, FlatButton = FlatButton, List = List, Page = Page }
+ns.ui = { C = C, W = W, Fill = Fill, Box = Box, Text = Text, FlatButton = FlatButton, List = List, Input = Input, Page = Page }
 ns.tabList = {}
 function ns.AddPage(key, label, create, head, at)
     local pos = #ns.tabList + 1
@@ -369,8 +417,8 @@ local function Footer()
     local inc, out = ns.GoldToday()
     local plan = ns.PlanLeft()
     win.gold:SetText(Money(GetMoney()))
-    win.info:SetText(string.format("Budget for deals %s%s     today +%s / -%s", Money(ns.BudgetLeft()),
-        plan > 0 and ("     plan " .. Money(plan)) or "", Money(inc), Money(out)))
+    win.info:SetText(string.format("Budget for deals %s%s     today %s%s", Money(ns.BudgetLeft()),
+        plan > 0 and ("     plan " .. Money(plan)) or "", inc < out and "-" or "+", Money(math.abs(inc - out))))
     local m = GreedyGoblinDB.market and GreedyGoblinDB.market.latest
     local status, part, busy = "Market scan: " .. ns.AgoText(m and m.time), 0, false
     if ns.marketBusy then
@@ -456,9 +504,9 @@ local function CreateAHWindow()
     w.progress:SetPoint("TOPLEFT", 0, 0)
     w.progress:SetSize(1, 3)
     w.progress:SetColorTexture(0.2, 0.8, 0.5, 1)
-    w.info = Text(foot, "GameFontHighlightSmall", 460)
+    w.info = Text(foot, "GameFontHighlightSmall", 690)
     w.info:SetPoint("TOPLEFT", 12, -8)
-    w.status = Text(foot, "GameFontDisableSmall", 460)
+    w.status = Text(foot, "GameFontDisableSmall", 690)
     w.status:SetPoint("TOPLEFT", 12, -25)
     local save = FlatButton(foot, "Save + Reload", 110, 26, function() ns.SaveAndReload() end,
         "The game writes addon data to disk only on a reload or logout. Use it after a session, so nothing is lost if the game crashes.")

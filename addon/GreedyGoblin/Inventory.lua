@@ -35,6 +35,7 @@ local function ScanBags(bagList)
 end
 
 function ns.ScanInventory()
+    if ns.GameGone() then return end
     local bags = {}
     for b = 0, (NUM_BAG_SLOTS or 4) do table.insert(bags, b) end
     local c = Char()
@@ -179,6 +180,7 @@ ns.On("PLAYER_LOGIN", function()
     pcall(ns.ScanLocation)
 end)
 ns.On("PLAYER_LOGOUT", function()
+    if ns.GameGone() then return end
     pcall(ns.ScanInventory)
     pcall(ns.ScanLocation)
 end)

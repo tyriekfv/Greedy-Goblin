@@ -19,6 +19,7 @@
 -- Before every action the item is searched live and the action is offered only if the live listing
 -- still meets the step's limit (buy: at or below max; post: market not below the floor).
 local _, ns = ...
+local GetItemInfo = ns.GetItemInfo
 local AH_CUT = ns.AH_CUT
 local Settings = ns.Settings
 
@@ -209,6 +210,25 @@ end
 local S = { cur = nil, lastSend = 0, backoff = 0 }
 local ORDER = Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0
 
+-- every search goes through here: runs fn as soon as our own gap, a back-off and the game's throttle allow it.
+-- alive() is asked before each try: false = forget it, "later" = not yet. fail(err) when it can't be sent
+function ns.AHSend(alive, fn, fail)
+    local AH = C_AuctionHouse
+    local function try()
+        local go = alive()
+        if not go then return end
+        if not ns.ahOpen then return fail("AH closed") end
+        local now = GetTime()
+        if go == "later" or now - S.lastSend < SPACING or now < S.backoff or (AH.IsThrottledMessageSystemReady and not AH.IsThrottledMessageSystemReady()) then
+            return C_Timer.After(0.2, try)
+        end
+        S.lastSend = now
+        local ok, err = pcall(fn)
+        if not ok then fail(tostring(err)) end
+    end
+    try()
+end
+
 local function Search(id, cb)
     local AH = C_AuctionHouse
     local c = { id = id, key = AH.MakeItemKey(id), started = GetTime(), tries = 0, gear = ns.IsGear(id) }
@@ -217,18 +237,7 @@ local function Search(id, cb)
     S.cur = c
     c.finish = function(res, err) if S.cur == c then S.cur = nil; cb(res, err) end end
     local function gate(fn)
-        local function try()
-            if S.cur ~= c then return end
-            if not ns.ahOpen then return c.finish(nil, "AH closed") end
-            local now = GetTime()
-            if now - S.lastSend < SPACING or now < S.backoff or (AH.IsThrottledMessageSystemReady and not AH.IsThrottledMessageSystemReady()) then
-                return C_Timer.After(0.2, try)
-            end
-            S.lastSend = now
-            local ok, err = pcall(fn)
-            if not ok then c.finish(nil, tostring(err)) end
-        end
-        try()
+        ns.AHSend(function() return S.cur == c end, fn, function(err) c.finish(nil, err) end)
     end
     c.send = function()
         if S.cur ~= c then return end
@@ -375,13 +384,20 @@ local function ArmTimeout(p)
     end)
 end
 
+-- remembers what was paid, so a post never goes below it
+function ns.NoteCost(id, n, paid)
+    local q = Q()
+    local c = q.cost[id]
+    -- none left: the earlier ones are sold, a new cost basis (unless they were bought just now and are still in the mail)
+    if not c or (Holding(id) == 0 and time() - (c.t or 0) > 3600) then c = { qty = 0, paid = 0 } end
+    c.qty, c.paid, c.t = c.qty + n, c.paid + paid, time()
+    q.cost[id] = c
+end
+
 local function Bought(step, n, paid)
     local q, id = Q(), step.id
     if step.plan then q.planSpent = (q.planSpent or 0) + paid else ns.spent = ns.spent + paid end
-    local c = q.cost[id]
-    if not c or Holding(id) == 0 then c = { qty = 0, paid = 0 } end   -- the earlier ones are sold: a new cost basis
-    c.qty, c.paid = c.qty + n, c.paid + paid
-    q.cost[id] = c
+    ns.NoteCost(id, n, paid)
     local use = step.use or "keep"
     if use == "vendor" then q.vendor[id] = (q.vendor[id] or 0) + n
     elseif use == "de" then q.de[id] = (q.de[id] or 0) + n
@@ -1123,6 +1139,7 @@ ns.TradePrepare = function() if T.phase ~= "job" then Prepare() end end
 -- the ONLY place a protected AH call is made: directly inside the user's click / key press
 function ns.TradeNext()
     if not ns.ahOpen then return print("Greedy Goblin: open the auction house first") end
+    if ns.BrowseBusy and ns.BrowseBusy() then return print("Greedy Goblin: wait until the purchase in the Browse tab is done") end
     if (T.phase == "ready" or T.phase == "confirm") and T.fn then
         local fn = T.fn
         T.fn = nil

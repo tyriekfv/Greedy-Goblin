@@ -2,6 +2,7 @@
 -- steps into the trade queue (Trade.lua) and adds the deals of the last market scan. Nothing here calls the auction
 -- house: the player presses Next for every buy and post, and every price is checked live before the press.
 local _, ns = ...
+local GetItemInfo = ns.GetItemInfo
 local Settings = ns.Settings
 local FRESH = 20 * 60          -- a market scan older than this is made again first, when the server allows it
 local OLD = 3 * 3600           -- deals of a scan older than this are not queued: they are gone by now

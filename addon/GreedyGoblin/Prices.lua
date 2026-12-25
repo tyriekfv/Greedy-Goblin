@@ -1,5 +1,6 @@
 -- Greedy Goblin: item prices via the TSM public API (Auctionator as a fallback), and the /goblin top report
 local ADDON, ns = ...
+local GetItemInfo = ns.GetItemInfo
 local Char, Money = ns.Char, ns.Money
 
 ---------------------------------------------------------------------------

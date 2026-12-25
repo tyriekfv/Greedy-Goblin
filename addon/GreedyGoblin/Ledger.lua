@@ -4,7 +4,8 @@
 -- GreedyGoblinDB.gold = {
 --   log  = { { t, char, d (copper, + earned / - spent), bal, ctx, tag?, id? } },   -- last 20000
 --   days = { ["<char>|YYYY-MM-DD"] = { inc, out } },                              -- per day, kept forever
---   last = { [char] = money at the last logout },                                  -- for changes made while offline
+--   last = { [char] = money at the last logout },                                  -- for changes made while offline (log only, not in days:
+--                                                                                     when it happened is unknown)
 -- }
 local _, ns = ...
 
@@ -19,10 +20,36 @@ function ns.LedgerTag(tag, id, seconds)
     pendingTag = { tag = tag, id = id, untilT = GetTime() + (seconds or 8) }
 end
 
+-- When a character logs out, the game already answers 0 gold and empty bags before the last save. On /reload it doesn't.
+function ns.GameGone() return GetMoney() == 0 and (lastMoney or 0) > 0 end
+
+-- Older versions saved that 0 as the last balance, so the next login counted the whole balance as earned "offline".
+-- Works the real change out from the balance before it, and takes offline changes out of the day totals.
+function ns.RepairGold(g)
+    local prev, log = {}, {}
+    for _, e in ipairs(g.log) do
+        local keep = true
+        if e.ctx == "offline" then
+            local day = g.days[(e.char or "?") .. "|" .. date("%Y-%m-%d", e.t)]
+            if day then
+                if e.d > 0 then day.inc = math.max(0, day.inc - e.d) else day.out = math.max(0, day.out + e.d) end
+            end
+            e.d = prev[e.char] and e.bal - prev[e.char] or 0
+            keep = e.d ~= 0
+        end
+        if keep then table.insert(log, e) end
+        prev[e.char or "?"] = e.bal
+    end
+    g.log = log
+    for char, bal in pairs(prev) do if (g.last[char] or 0) == 0 then g.last[char] = bal end end
+    g.v = 2
+end
+
 local function G()
     local g = GreedyGoblinDB.gold
     if type(g) ~= "table" then g = {}; GreedyGoblinDB.gold = g end
     g.log = g.log or {}; g.days = g.days or {}; g.last = g.last or {}
+    if g.v ~= 2 then ns.RepairGold(g) end
     return g
 end
 
@@ -43,20 +70,21 @@ local function Record(delta, where)
     if pendingTag and GetTime() <= pendingTag.untilT then e.tag, e.id = pendingTag.tag, pendingTag.id end
     table.insert(g.log, e)
     while #g.log > LOG_MAX do table.remove(g.log, 1) end
-    local k = DayKey(now)
-    local day = g.days[k] or { inc = 0, out = 0 }
-    if delta > 0 then day.inc = day.inc + delta else day.out = day.out - delta end
-    g.days[k] = day
     if where ~= "offline" then
+        local k = DayKey(now)
+        local day = g.days[k] or { inc = 0, out = 0 }
+        if delta > 0 then day.inc = day.inc + delta else day.out = day.out - delta end
+        g.days[k] = day
         if delta > 0 then ns.session.inc = ns.session.inc + delta else ns.session.out = ns.session.out - delta end
     end
     if ns.OnMoneyRecorded then pcall(ns.OnMoneyRecorded, e) end
 end
 
--- today's totals for this character: earned, spent
+-- today's totals of all characters: earned, spent. Gold sent between them is in both, so only the difference is exact
 function ns.GoldToday()
-    local d = G().days[DayKey(time())]
-    return d and d.inc or 0, d and d.out or 0
+    local inc, out, today = 0, 0, date("%Y-%m-%d", time())
+    for k, d in pairs(G().days) do if k:match("|(.+)$") == today then inc, out = inc + d.inc, out + d.out end end
+    return inc, out
 end
 
 ns.On("PLAYER_LOGIN", function()
@@ -67,7 +95,7 @@ ns.On("PLAYER_LOGIN", function()
     -- gold that changed while the addon wasn't watching (another addon off, a crash before logout)
     if before and before ~= lastMoney then Record(lastMoney - before, "offline") end
 end)
-ns.On("PLAYER_LOGOUT", function() if ns.charKey then G().last[ns.charKey] = GetMoney() end end)
+ns.On("PLAYER_LOGOUT", function() if ns.charKey and not ns.GameGone() then G().last[ns.charKey] = GetMoney() end end)
 ns.On("PLAYER_MONEY", function()
     local m = GetMoney()
     if lastMoney and m ~= lastMoney then Record(m - lastMoney) end

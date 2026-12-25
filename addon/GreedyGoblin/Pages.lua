@@ -1,6 +1,7 @@
 -- Greedy Goblin: the tabs of the window besides the trade queue and "My auctions" (AHFrame.lua): dashboard, one tab per kind
 -- of deal, my bags, sales, prices, settings. Pages only show things and fill the queue; no protected calls here.
 local _, ns = ...
+local GetItemInfo = ns.GetItemInfo
 local ui, Settings, Money = ns.ui, ns.Settings, ns.Money
 local C, W, Box, Text, FlatButton, List, Page = ui.C, ui.W, ui.Box, ui.Text, ui.FlatButton, ui.List, ui.Page
 local GREEN, RED, GREY = "|cff5fd38d", "|cffff8a65", "|cffaaaaaa"
@@ -97,7 +98,7 @@ end
 local function CreateHome(w)
     local p = Page(w)
     p.cards = {}
-    for i, title in ipairs({ "Your gold", "Today", "Flip profit, 7 days", "Listed for sale" }) do
+    for i, title in ipairs({ "Your gold", "Today, all characters", "Flip profit, 7 days", "Listed for sale" }) do
         local b = Box(p, C.card, 203, 62)
         b:SetPoint("TOPLEFT", (i - 1) * 211, 0)
         local h = Text(b, "GameFontDisableSmall", 185)
@@ -294,16 +295,9 @@ function ns.FindPrices(text)
 end
 local function CreatePrices(w)
     local p = Page(w)
-    local back = Box(p, C.card, 320, 26)
+    p.box = ui.Input(p, 320, 26, "Item name", function() p.list.offset = 0; p.Refresh() end)
+    local back = p.box.back
     back:SetPoint("TOPLEFT", 0, 0)
-    p.box = CreateFrame("EditBox", nil, back)
-    p.box:SetPoint("TOPLEFT", 8, 0)
-    p.box:SetSize(304, 26)
-    p.box:SetFontObject("GameFontHighlight")
-    p.box:SetAutoFocus(false)
-    p.box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    p.box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    p.box:SetScript("OnTextChanged", function() p.list.offset = 0; p.Refresh() end)
     p.sum = Text(p, "GameFontDisableSmall", 480)
     p.sum:SetPoint("LEFT", back, "RIGHT", 12, 0)
     p.list = List(p, { { "Item", 300 }, { "Listed", 80, "RIGHT" }, { "Cheapest", 120, "RIGHT" }, { "Market value", 120, "RIGHT" }, { "Of market", 80, "RIGHT" },

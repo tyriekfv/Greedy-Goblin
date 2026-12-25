@@ -8,7 +8,7 @@ local function check(name, cond, info)
     else failed = failed + 1; io.write("  FAIL  ", name, info ~= nil and ("  (" .. tostring(info) .. ")") or "", "\n") end
 end
 local FILES = { "Core.lua", "Inventory.lua", "Prices.lua", "Endings.lua", "Professions.lua", "MarketScan.lua", "LiveScan.lua", "AhLog.lua",
-    "Ledger.lua", "Plan.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Switch.lua", "Commands.lua" }
+    "Ledger.lua", "Plan.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Browse.lua", "Switch.lua", "Commands.lua" }
 local DIR = "addon/GreedyGoblin"
 
 M.items[2589] = { name = "Linen Cloth", sell = 13, commodity = true }
@@ -111,7 +111,7 @@ end
 check("all " .. #ns.tabList .. " tabs open", ok, bad)
 local order = {}
 for _, t in ipairs(ns.tabList) do order[#order + 1] = t.key end
-check("order", table.concat(order, " ") == "home queue snipe gap ending de vendor bags auctions sales prices settings", table.concat(order, " "))
+check("order", table.concat(order, " ") == "home queue browse snipe gap ending de vendor bags auctions sales prices settings", table.concat(order, " "))
 win.tabs.snipe:Click()
 local r = win.pages.snipe.list.rows[1]
 check("snipes tab: the writ, already queued", r.entry and r.entry.id == 7010 and r.add.label:GetText() == "Queued", r.add.label:GetText())
@@ -137,6 +137,34 @@ win.pages.settings.switches.autoPlan:Click()
 check("settings: switch", ns.Settings().autoPlan == true)
 ns.Settings().autoPlan = false
 
+io.write("my auctions\n")
+M.owned = { { 71, 7010, 1, 1500 }, { 72, 7010, 1, 1500 }, { 73, 7010, 1, 1600 }, { 74, 4306, 9, 2000 } }
+win.tabs.auctions:Click()
+local al = win.pages.auctions.list
+check("the same item at the same price is one line", #al.data == 3 and al.data[2].qty == 2 and #al.data[2].auctions == 2 and win.pages.auctions.sum:GetText():find("^4 auction"), #al.data)
+calls = #M.calls
+al.rows[2].cancel:Click(); check("cancel asks first", #M.calls == calls and al.rows[2].cancel.label:GetText() == "Sure?")
+al.rows[2].cancel:Click(); check("cancel: exactly one", #M.calls == calls + 1 and M.Last()[2] == 71 and al.data[2].qty == 1)
+al.rows[2].cancel:Click(); al.rows[2].cancel:Click(); check("then the next one", #M.calls == calls + 2 and M.Last()[2] == 72 and #al.data == 2)
+M.owned = {}
+
+io.write("items the game hasn't loaded\n")
+tsm.DBMarket[7011], tsm.DBRegionSaleRate[7011], tsm.DBRegionSoldPerDay[7011] = 5000, 0.5, 20
+for i, p in ipairs({ 100, 5000 }) do table.insert(M.replicate, { "Late Writ", 1, p, "A" .. i, 7011, "|Hitem:7011|h[Late Writ]|h" }) end
+local LATE = { id = 7011, src = "snipe" }
+q.steps = {}
+local function Rescan() GreedyGoblinDB.market.lastRequest, GreedyGoblinDB.market.latest.time = 0, 0; M.now = M.now + 60; ns.RequestMarketScan() end
+Rescan(); M.Run(3)
+check("the deals wait for them", ns.marketBusy and not ns.QueuedDeal(LATE))
+M.Run(30)
+check("one that never loads doesn't block", not ns.marketBusy and not ns.QueuedDeal(LATE))
+Rescan(); M.Run(3)
+M.items[7011] = { name = "Late Writ", sell = 1 }; M.Run(3)
+check("loaded late: the deal is found", not ns.marketBusy and ns.QueuedDeal(LATE) ~= nil)
+M.items[7011] = nil; ns.FindDeals(true); M.Run(3)
+check("forgotten by the game: the deal stays", ns.QueuedDeal(LATE) ~= nil)
+q.steps = {}
+
 io.write("sales\n")
 local t = time()
 GreedyGoblinDB.items = { [4306] = { name = "Silk Cloth" } }
@@ -157,6 +185,48 @@ check("bought before the range: its cost still counts", math.abs(by["Wildheart G
 check("total", math.abs(total - (13262 - 7800 + 22300)) < 1, total)
 win.tabs.sales:Click(); win.tabs.home:Click()
 check("dashboard shows the profit", tostring(win.pages.home.cards[3]:GetText()):find("27762") ~= nil, win.pages.home.cards[3]:GetText())
+
+io.write("logout and CraftAdvisor's history\n")
+local bank, logs = M.money, #GreedyGoblinDB.gold.log
+local bags = ns.Char().bags
+local real = M.money
+M.money = 0; M.Fire("PLAYER_LOGOUT")   -- the game answers 0 while a character logs out
+check("logout: the zero is not saved", GreedyGoblinDB.gold.last[ns.charKey] ~= 0 and ns.Char().money == real and ns.Char().bags == bags)
+M.money = real; M.Fire("PLAYER_LOGOUT")
+check("reload: the balance is saved", GreedyGoblinDB.gold.last[ns.charKey] == real)
+local d1, d2 = time() - 86400, time()
+local k1, k2 = date("%Y-%m-%d", d1), date("%Y-%m-%d", d2)
+local old = { settings = { minProfit = 900, gapPct = 30 }, mySales = { { item = "old", t = d1 } }, ahLog = {}, items = { [1] = { name = "x" } },
+    market = { latest = { time = d1 } }, endings = { seen = {} }, chars = { A = { bags = { [5] = 1 }, bank = { [6] = 1 } }, B = {} },
+    queue = { steps = { { a = "post", id = 1 } }, cost = { [7] = { qty = 1, paid = 9 } }, vendor = { [8] = 1 } },
+    gold = { last = { A = 0 }, days = { ["A|" .. k1] = { inc = 1500, out = 0 }, ["A|" .. k2] = { inc = 1050, out = 0 } }, log = {
+        { char = "A", t = d1, d = 500, bal = 1000, ctx = "ah" }, { char = "A", t = d1 + 1, d = 1000, bal = 1000, ctx = "offline" },
+        { char = "A", t = d2, d = 1050, bal = 1050, ctx = "offline" } } } }
+local db = { settings = { minProfit = 500, gapPct = 40, keep = { [3] = true } }, mySales = { { item = "new", t = d2 } }, chars = { A = { bags = {} } }, queue = { steps = {}, cost = {} },
+    gold = { last = { A = 0 }, days = { ["A|" .. k2] = { inc = 1190, out = 20 } }, log = { { char = "A", t = d2 + 5, d = 1100, bal = 1100, ctx = "offline" }, { char = "A", t = d2 + 6, d = 90, bal = 1190, ctx = "ah" }, { char = "A", t = d2 + 7, d = -20, bal = 1170, ctx = "ah" } } } }
+ns.MergeOld(db, old)
+check("merge: phantom earnings are gone from the days", db.gold.days["A|" .. k1].inc == 500 and db.gold.days["A|" .. k2].inc == 90 and db.gold.days["A|" .. k2].out == 20,
+    db.gold.days["A|" .. k1].inc .. "/" .. db.gold.days["A|" .. k2].inc)
+check("merge: the last balance is ours", db.gold.last.A == 1170, db.gold.last.A)
+check("merge: both logs, in order", #db.mySales == 2 and db.mySales[1].item == "old" and db.mySales[2].item == "new")
+check("merge: old settings, but not over the player's own", db.settings.minProfit == 900 and db.settings.gapPct == 40 and db.settings.keep[3])
+check("merge: scans, costs and missing parts come along, stale marks and an emptied bag don't", db.market.latest and db.endings and db.queue.cost[7].paid == 9 and #db.queue.steps == 0
+    and not (db.queue.vendor or {})[8] and next(db.chars.A.bags) == nil and db.chars.A.bank[6] == 1 and db.chars.B)
+check("money without the game's coin function", (function() local c = C_CurrencyInfo; C_CurrencyInfo = nil; local s = ns.Money(85004); C_CurrencyInfo = c; return s end)() == "8g 50s 4c")
+check("money: a loss or nonsense never raises an error", ns.Money(-85) == "-85" and ns.Money(0/0) == "?" and ns.Money(math.huge) == "?" and ns.Money(2^60) ~= nil)
+local gi = GetItemInfo; GetItemInfo = nil; C_Item.GetItemInfo = gi
+check("a client without the old GetItemInfo", pcall(ns.BuildPlan) and Row(4306).name == "Silk Cloth")
+GetItemInfo = gi
+-- CraftAdvisor installed but off at the first login
+local on
+C_AddOns.DoesAddOnExist = function() return true end; C_AddOns.EnableAddOn = function(n) on = n end
+GreedyGoblinDB.tookOver, M.popup, M.reloaded = nil, nil, false
+for _, f in ipairs(M.frames) do if f._scripts and f._scripts.OnEvent then pcall(f._scripts.OnEvent, f, "PLAYER_LOGIN") end end
+M.Run(5)
+check("CraftAdvisor off: offers to fetch its history", M.popup == "GREEDYGOBLIN_FETCH", M.popup)
+StaticPopupDialogs.GREEDYGOBLIN_FETCH.OnAccept()
+check("fetch: CraftAdvisor on, reload", on == "CraftAdvisor" and M.reloaded)
+GreedyGoblinDB.tookOver = 1; M.Run(5)
 
 io.write("away from the auction house\n")
 M.Fire("AUCTION_HOUSE_CLOSED"); M.Run(1)

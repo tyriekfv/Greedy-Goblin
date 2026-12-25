@@ -64,6 +64,7 @@ function ReloadUI() M.reloaded = true end
 -- player
 M.money = 1000000   -- 100g
 function GetMoney() return M.money end
+C_CurrencyInfo = { GetCoinTextureString = function(c) assert(c >= 0 and c < 2^53, "bad argument #1 to 'coins'"); return tostring(c) end }   -- plain copper: easy to compare
 function UnitName() return "Tester" end
 function GetRealmName() return "" end
 function UnitClass() return "Mage", "MAGE" end
@@ -78,7 +79,7 @@ M.items = {}
 function GetItemInfo(id)
     local i = M.items[tonumber(id)]
     if not i then return nil end
-    return i.name, "|Hitem:" .. id .. "|h[" .. i.name .. "]|h", i.quality or 1, 1, 1, "", "", i.commodity and 20 or 1, "", 0, i.sell or 0, i.classID or 7, i.sub or 0, i.bind or 0
+    return i.name, "|Hitem:" .. id .. "|h[" .. i.name .. "]|h", i.quality or 1, i.ilvl or 1, i.need or 1, "", "", i.commodity and 20 or 1, "", 0, i.sell or 0, i.classID or 7, i.sub or 0, i.bind or 0
 end
 
 -- bags: M.bags[bag][slot] = { id, count }
@@ -146,6 +147,24 @@ C_AuctionHouse.GetReplicateItemInfo = function(i) local r = M.replicate[i + 1]
     return r[1], nil, r[2], 1, true, 1, "", 0, 0, r[3], 0, nil, nil, r[4], nil, 0, r[5], true end
 C_AuctionHouse.GetReplicateItemLink = function(i) local r = M.replicate[i + 1]; if not r.late then return r[6] end end
 C_Item.RequestLoadItemDataByID = function(id) for _, r in ipairs(M.replicate) do if r[5] == id then r.late = nil end end end
+
+-- browse: M.shelf = { { itemKey, minPrice, totalQuantity } }, sent M.pageSize at a time whatever the filters say; M.query = the last question
+M.shelf, M.pageSize, M.pages, M.moreAsked = {}, 50, 0, 0
+C_AuctionHouse.SendBrowseQuery = function(q) M.query = q; M.queries = (M.queries or 0) + 1; M.pages = 1; if not M.deaf then C_Timer.After(0.2, function() M.Fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED") end) end end
+C_AuctionHouse.RequestMoreBrowseResults = function() M.moreAsked = M.moreAsked + 1; M.pages = M.pages + 1; C_Timer.After(0.2, function() M.Fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED") end) end
+C_AuctionHouse.GetBrowseResults = function() local out = {}; for i = 1, math.min(#M.shelf, M.pages * M.pageSize) do out[i] = M.shelf[i] end; return out end
+C_AuctionHouse.HasFullBrowseResults = function() return M.pages * M.pageSize >= #M.shelf end
+C_Item.GetItemInventoryTypeByID = function(id) return M.items[id].slot end
+Enum.AuctionHouseFilter = { UsableOnly = 3, PoorQuality = 5, CommonQuality = 6, UncommonQuality = 7, RareQuality = 8, EpicQuality = 9, LegendaryQuality = 10, ArtifactQuality = 11 }
+-- menus: M.menu = { [text] = click }, sub menus flattened
+MenuUtil = { CreateContextMenu = function(owner, fill)
+    M.menu = {}
+    local root = {}
+    function root:CreateRadio(text, isOn, set) M.menu[text] = set end
+    root.CreateCheckbox = root.CreateRadio
+    function root:CreateButton() return root end
+    fill(owner, root)
+end }
 
 -- mailbox: M.inbox[i] = { money, cod, items }; M.looted records AutoLootMailItem(i)
 M.inbox, M.looted = {}, {}
