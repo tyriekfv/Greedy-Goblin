@@ -137,6 +137,7 @@ local function AddListed(id, n)
 end
 -- how many we hold to sell: in the bags or bought to resell (perhaps still in the mail), and listed
 local function Holding(id) return math.max(BagCount(id), Q().resell[id] or 0) + Listed(id) end
+ns.Holding = function(id) return Holding(id) end
 local function CanDisenchant() return (IsPlayerSpell and IsPlayerSpell(DISENCHANT)) or (IsSpellKnown and IsSpellKnown(DISENCHANT)) or false end
 
 -- what was paid for one, plus the AH cut: no post goes below it. TSM knows every purchase (also those made in its own
@@ -149,6 +150,7 @@ local function PaidFloor(id)
     end
     return paid and math.ceil(paid / (1 - AH_CUT)) or nil
 end
+ns.PaidFor = function(id) local f = PaidFloor(id); return f and math.floor(f * (1 - AH_CUT)) end   -- what one cost on average
 -- never less than a merchant pays either
 local function Floor(id, given)
     local f = math.ceil(VendorSell(id) / (1 - AH_CUT))
@@ -399,7 +401,8 @@ local function Bought(step, n, paid)
     if step.plan then q.planSpent = (q.planSpent or 0) + paid else ns.spent = ns.spent + paid end
     ns.NoteCost(id, n, paid)
     local use = step.use or "keep"
-    if use == "vendor" then q.vendor[id] = (q.vendor[id] or 0) + n
+    if use == "craft" then ns.KeepForCrafting(id)
+    elseif use == "vendor" then q.vendor[id] = (q.vendor[id] or 0) + n
     elseif use == "de" then q.de[id] = (q.de[id] or 0) + n
     elseif use == "resell" then
         q.resell[id] = (q.resell[id] or 0) + n
@@ -581,6 +584,7 @@ local function DroppedTo(id, rows, market)
         end
     end
 end
+ns.DroppedTo = DroppedTo   -- also for the Crafting tab
 
 -- Never undercut: when every other listing is above the market value, a post matches the cheapest one. One or two units
 -- can be a joke price: those count up to 2.5 times the market value. Returns that price, or nil
@@ -874,6 +878,7 @@ local function Ladder(s)
     for p, q in tostring(s or ""):gmatch("(%d+):(%d+)") do table.insert(out, { tonumber(p), tonumber(q) }) end
     return out
 end
+ns.Ladder = Ladder
 
 -- units listed below the market value, the ones a snipe would buy included. The ladder has only the 8 cheapest
 -- prices: when all of them are below market, the units beyond it count as below market too
@@ -889,6 +894,7 @@ end
 
 -- a new scan against an older plan: buys that no longer pay go, the others shrink to what is still listed.
 -- Buys to keep stay (they are wanted for something else), and so does everything whose value isn't known now
+ns.BelowMarket = BelowMarket
 local function CheckPlanBuys(scan)
     local q, gone = Q(), 0
     if (q.planMade or 0) >= (scan.time or 0) then return 0 end
@@ -999,6 +1005,15 @@ end
 
 local DEAL = { snipe = true, gap = true, de = true, vendor = true, ending = true }   -- the kinds of deal (step.src)
 
+-- deals the player skipped or took out stay out of the queue until the next full scan (Add on their tab puts them back)
+local function SkipKey(d) return (d.src or "") .. ":" .. d.id .. ":" .. (d.var or "") end
+local function Skipped()
+    local m, q = GreedyGoblinDB.market, Q()
+    local t = m and m.latest and m.latest.time or 0
+    if not q.skipped or q.skipped.t ~= t then q.skipped = { t = t, deals = {} } end
+    return q.skipped.deals
+end
+
 function ns.FindDeals(quiet)
     local m = GreedyGoblinDB.market
     local scan = m and m.latest
@@ -1103,9 +1118,10 @@ function ns.FindDeals(quiet)
     -- taken while the budget lasts (a deal that doesn't fit is passed over for smaller ones)
     table.sort(deals, function(x, y) return x.profit / math.max(1, x.cost) > y.profit / math.max(1, y.cost) end)
     local left, limit, queued, profit = BudgetLeft(), tonumber(st.maxDeals) or 100, 0, 0
+    local skipped = Skipped()
     for _, d in ipairs(deals) do
         if queued >= limit then break end
-        if d.cost <= left then
+        if d.cost <= left and not skipped[SkipKey(d)] then
             table.insert(steps, d)
             left, queued, profit = left - d.cost, queued + 1, profit + d.profit
         end
@@ -1115,6 +1131,80 @@ function ns.FindDeals(quiet)
             Money(BudgetLeft() - left), Money(profit), canDE and "" or " (no Disenchant on this character: disenchant deals off)"))
     end
     if T.phase == "idle" then Prepare() end
+end
+
+---------------------------------------------------------------------------
+-- Quick check: a full scan is allowed only every 15 minutes, good deals are gone sooner. One press looks up the deals
+-- found last and the stackable items with the most gold changing hands, live and one by one, puts the new listings into
+-- the last scan and looks for deals again. Only searches: it never buys. A second press stops it
+---------------------------------------------------------------------------
+local QUICK_ITEMS, QUICK_DEALS = 80, 40
+local function QuickList(scan)
+    local list, seen, rest = {}, {}, {}
+    local function Add(id) if not seen[id] then seen[id] = true; table.insert(list, id) end end
+    for _, d in ipairs(ns.found or {}) do if #list < QUICK_DEALS then Add(d.id) end end   -- best profit first
+    for id in pairs(scan.items) do
+        if not seen[id] and Stackable(id) then
+            local sells, perDay = SellsWell(id)
+            local value = sells and ns.ValueOf(id)
+            if value then table.insert(rest, { id, value * perDay }) end
+        end
+    end
+    table.sort(rest, function(x, y) if x[2] ~= y[2] then return x[2] > y[2] end; return x[1] < y[1] end)
+    for _, r in ipairs(rest) do if #list >= QUICK_ITEMS then break end; Add(r[1]) end
+    return list
+end
+-- one item's live listings in the form of a scan
+local function QuickSave(scan, id, rows)
+    if not rows[1] then scan.items[id] = nil; return end
+    local old = scan.items[id] or {}
+    local it = ns.PriceStats(rows, Stackable(id) and 20 or nil)
+    it.name, it.n, it.s, it.t = old.name or Name(id), #rows, old.s, time()
+    if HasEndings(rows) then
+        local by = {}
+        for _, r in ipairs(rows) do by[r[4]] = by[r[4]] or {}; table.insert(by[r[4]], r) end
+        it.v = {}
+        for key, l in pairs(by) do it.v[key] = ns.PriceStats(l).ladder end
+    end
+    scan.items[id] = it
+end
+local function DealKey(d) return d.src .. ":" .. d.id .. ":" .. (d.var or "") end
+
+function ns.QuickCheck()
+    if ns.quick then ns.quick.stop = true; return end
+    if not ns.ahOpen then return print("Greedy Goblin: open the auction house first") end
+    if ns.live.busy or ns.marketBusy or ns.scanRequested then return print("Greedy Goblin: wait until the current scan is done") end
+    if ns.BrowseBusy and ns.BrowseBusy() then return print("Greedy Goblin: wait until the purchase in the Browse tab is done") end
+    if ns.TradeBusy() then return end
+    local m = GreedyGoblinDB.market
+    local scan = m and m.latest
+    if not (scan and scan.items) then return print("Greedy Goblin: press Scan market once first, the quick check builds on it") end
+    local known, list = {}, QuickList(scan)
+    for _, d in ipairs(ns.FoundDeals()) do known[DealKey(d)] = true end
+    if #list == 0 then return print("Greedy Goblin: nothing to check - it needs TSM's sales data") end
+    local run = { n = #list, i = 0, ok = 0 }
+    ns.quick, S.cur, T.fn = run, nil, nil
+    local function nextItem()
+        if ns.quick ~= run then return end   -- the auction house closed, or the queue was cleared
+        if run.stop or run.i >= run.n or m.latest ~= scan then
+            ns.quick, T.phase = nil, "idle"
+            ns.FindDeals(true)
+            local new = 0
+            for _, d in ipairs(ns.FoundDeals()) do if not known[DealKey(d)] then new = new + 1 end end
+            return Note(string.format("quick check: %d of %d items checked, %d new deal(s), %d in all.", run.ok, run.n, new, #ns.FoundDeals()))
+        end
+        run.i = run.i + 1
+        local id = list[run.i]
+        Say(string.format("Quick check %d/%d: %s", run.i, run.n, Name(id)), "job")
+        Search(id, function(res)
+            if res and ns.quick == run then
+                run.ok = run.ok + 1
+                QuickSave(scan, id, res.rows)
+            end
+            nextItem()
+        end)
+    end
+    nextItem()
 end
 
 -- the deals to show: gap flips only from the least profit chosen on their tab
@@ -1150,6 +1240,7 @@ end
 function ns.ToggleDeal(d)
     local s = ns.QueuedDeal(d)
     if ns.TradeBusy() then return end
+    if DEAL[d.src] then Skipped()[SkipKey(d)] = s and true or nil end
     if s then Remove(s) else
         local c = {}; for k, v in pairs(d) do c[k] = v end
         table.insert(Q().steps, c)
@@ -1268,10 +1359,12 @@ BINDING_NAME_GREEDYGOBLIN_NEXT = "Trade queue: next action (at the AH)"
 _G["BINDING_NAME_CLICK GreedyGoblinDEButton:LeftButton"] = "Disenchant the next item bought for it"
 
 function ns.TradeSkip()
+    if T.phase == "job" then return print("Greedy Goblin: wait until the check is done") end
     local s = Current()
     if not s then return end
     if T.pending and T.pending.kind == "confirmwait" then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
     T.pending, S.cur = nil, nil
+    if s.a == "buy" and DEAL[s.src] then Skipped()[SkipKey(s)] = true end
     Remove(s)
     T.phase = "idle"
     Prepare()
@@ -1280,7 +1373,7 @@ end
 StaticPopupDialogs["GREEDYGOBLIN_CLEAR"] = {
     text = "Greedy Goblin: remove every step from the trade queue?",
     button1 = YES or "Yes", button2 = NO or "No",
-    OnAccept = function() Q().steps = {}; T.pending, S.cur = nil, nil; T.phase = "idle"; Prepare() end,
+    OnAccept = function() Q().steps = {}; ns.quick = nil; T.pending, S.cur = nil, nil; T.phase = "idle"; Prepare() end,
     timeout = 0, whileDead = true, hideOnEscape = true,
 }
 function ns.TradeClear() StaticPopup_Show("GREEDYGOBLIN_CLEAR") end
@@ -1540,7 +1633,7 @@ ns.On("OWNED_AUCTIONS_UPDATED", function()
     ns.Char().auctions = { t = time(), items = items }
 end)
 ns.On("AUCTION_HOUSE_CLOSED", function()
-    T.pending, T.fn, S.cur = nil, nil, nil
+    T.pending, T.fn, S.cur, ns.quick = nil, nil, nil, nil
     T.phase = "idle"
 end)
 for _, e in ipairs({ "COMMODITY_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_ADDED" }) do

@@ -1,4 +1,4 @@
--- Greedy Goblin: known recipes, scanned only by the "Scan professions" button / /goblin update (modern profession window)
+-- Greedy Goblin: known recipes, read when a profession window opens, or all at once by "Read my recipes" / /goblin update
 local _, ns = ...
 local Char = ns.Char
 
@@ -8,18 +8,26 @@ local Char = ns.Char
 -- Modern profession window (WoW Forever uses this, like Mastercraft's ScanModern)
 local DIFFICULTY = { [0] = "optimal", "medium", "easy", "trivial" }
 
-local function ScanModern()
+local function ScanModern(quiet)
     local T = C_TradeSkillUI
+    if T.IsNPCCrafting and T.IsNPCCrafting() then return end
     if (T.IsTradeSkillLinked and T.IsTradeSkillLinked()) or (T.IsTradeSkillGuild and T.IsTradeSkillGuild()) then return end
     local base = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
     local prof = base and base.professionName
     if not prof or prof == "" then return end
-    local recipes = {}
+    local recipes, groups = {}, {}
     for _, id in ipairs(T.GetAllRecipeIDs() or {}) do
         local info = T.GetRecipeInfo(id)
         if info and info.name and info.learned then
             local r = { id = id, name = info.name, difficulty = DIFFICULTY[info.relativeDifficulty], reagents = {},
                         minMade = 1, maxMade = 1 }
+            -- the heading the game lists it under
+            local cat = info.categoryID
+            if cat and groups[cat] == nil then
+                local ok, c = pcall(T.GetCategoryInfo, cat)
+                groups[cat] = ok and type(c) == "table" and c.name and { c.name, c.uiOrder } or false
+            end
+            if cat and groups[cat] then r.group, r.groupAt = groups[cat][1], groups[cat][2] end
             local schematic = T.GetRecipeSchematic and T.GetRecipeSchematic(id, false)
             if schematic then
                 r.output = schematic.outputItemID
@@ -47,8 +55,11 @@ local function ScanModern()
         local ok, child = pcall(T.GetChildProfessionInfo)
         if ok and child and child.skillLevel and child.skillLevel > 0 then rank, maxRank = child.skillLevel, child.maxSkillLevel end
     end
+    local before = Char().professions[prof]
     Char().professions[prof] = { rank = rank, maxRank = maxRank, recipes = recipes, scanned = time() }
-    print(string.format("|cff33ff99Greedy Goblin|r scanned %s: %d recipes", prof, #recipes))
+    if not quiet or not before or #before.recipes ~= #recipes then print(string.format("|cff33ff99Greedy Goblin|r scanned %s: %d recipes", prof, #recipes)) end
+    pcall(ns.CountBankMaterials)
+    if ns.CraftingChanged then ns.CraftingChanged() end
     return true
 end
 
@@ -124,3 +135,16 @@ function ns.UpdateAll()
     print("|cff33ff99Greedy Goblin|r updating " .. #queue .. " profession(s)...")
     Next()
 end
+
+-- a profession window was opened (the game's or another addon's), or a recipe learned: read it along
+local lastRead, lastProf = 0, nil
+local function ReadAlong()
+    local T = C_TradeSkillUI
+    if ns.updating or not T or (T.IsTradeSkillReady and not T.IsTradeSkillReady()) then return end
+    local base = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
+    local prof = base and base.professionName
+    if prof == lastProf and GetTime() - lastRead < 5 then return end   -- the list also changes after every craft
+    lastRead, lastProf = GetTime(), prof
+    pcall(ScanModern, true)
+end
+for _, e in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE" }) do ns.On(e, function() ns.Soon(ReadAlong) end) end

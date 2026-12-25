@@ -27,6 +27,8 @@ SlashCmdList.GREEDYGOBLIN = function(msg)
         ns.MakePlan()
     elseif msg == "deals" then
         ns.FindDeals()
+    elseif msg == "quick" then
+        ns.QuickCheck()
     elseif msg == "undercut" then
         ns.CheckUndercuts()
     elseif msg == "resell" then
@@ -47,7 +49,7 @@ SlashCmdList.GREEDYGOBLIN = function(msg)
         print("Seller names: " .. (ns.TrackSellers() and "saved" or "not saved") .. ";  market scans kept: " .. ns.ScansToKeep())
     else
         print("|cff33ff99Greedy Goblin|r /goblin - open the window;  /goblin plan - make a plan;  /goblin status;  /goblin scan - full AH scan (at the AH);  /goblin refresh - live prices of your items (at the AH);  /goblin update - scan all professions + save;  " ..
-            "/goblin next - trade queue: next action (bind a key: Key Bindings > AddOns > Greedy Goblin);  /goblin skip;  /goblin deals;  /goblin undercut;  /goblin resell;  /goblin clear;  /goblin gold;  " ..
+            "/goblin next - trade queue: next action (bind a key: Key Bindings > AddOns > Greedy Goblin);  /goblin skip;  /goblin deals;  /goblin quick - check the best items again (at the AH);  /goblin undercut;  /goblin resell;  /goblin clear;  /goblin gold;  " ..
             "/goblin top [N] - best recipes now;  /goblin save - write data to disk (reload);  /goblin minimap - hide/show the icon")
     end
 end

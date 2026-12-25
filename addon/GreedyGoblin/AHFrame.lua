@@ -22,7 +22,7 @@ local C = {
     odd = { 1, 1, 1, 0.03 }, even = { 1, 1, 1, 0 }, now = { 0.20, 0.80, 0.50, 0.16 },
 }
 local KIND = { buy = "|cff5fd38dBuy|r", post = "|cffffd100Post|r", cancel = "|cffff8a65Cancel|r" }
-local SRC = { plan = "plan", bags = "my bags", snipe = "snipe", gap = "gap flip", ending = "good ending", de = "disenchant", vendor = "to merchant", undercut = "my auctions", clear = "buyout", resell = "resale" }
+local SRC = { plan = "plan", bags = "my bags", snipe = "snipe", gap = "gap flip", ending = "good ending", de = "disenchant", vendor = "to merchant", undercut = "my auctions", clear = "buyout", resell = "resale", craft = "crafting" }
 
 local win, opener
 local page = "home"
@@ -426,6 +426,9 @@ local function Footer()
     elseif ns.scanRequested then
         local waited = time() - ns.scanRequestedAt
         status, part, busy = string.format("Scan: waiting for the server %d s, keep the auction house open", waited), math.min(1, waited / ns.SCAN_WAIT), true
+    elseif ns.quick then
+        local r = ns.quick
+        status, part, busy = string.format("Quick check: %d of %d, keep the auction house open", r.i, r.n), r.i / r.n, true
     elseif TsmOpen() then
         status = status .. ".  TSM opened its window too: press TSM's switch button once and it stops doing that."
     end
@@ -437,6 +440,10 @@ local function Footer()
     local off = busy or not ns.ahOpen
     if off then win.scan:Disable() else win.scan:Enable() end
     win.scan:SetAlpha(off and 0.45 or 1)
+    win.quick.label:SetText(ns.quick and "Stop the check" or "Quick check")
+    local can = ns.ahOpen and (ns.quick or not busy)
+    if can then win.quick:Enable() else win.quick:Disable() end
+    win.quick:SetAlpha(can and 1 or 0.45)
 end
 
 -- the size setting: everything in the window grows with it. Never larger than the screen
@@ -522,9 +529,9 @@ local function CreateAHWindow()
     w.progress:SetPoint("TOPLEFT", 0, 0)
     w.progress:SetSize(1, 3)
     w.progress:SetColorTexture(0.2, 0.8, 0.5, 1)
-    w.info = Text(foot, "GameFontHighlightSmall", 690)
+    w.info = Text(foot, "GameFontHighlightSmall", 560)
     w.info:SetPoint("TOPLEFT", 12, -8)
-    w.status = Text(foot, "GameFontDisableSmall", 690)
+    w.status = Text(foot, "GameFontDisableSmall", 560)
     w.status:SetPoint("TOPLEFT", 12, -25)
     local save = FlatButton(foot, "Save + Reload", 110, 26, function() ns.SaveAndReload() end,
         "The game writes addon data to disk only on a reload or logout. Use it after a session, so nothing is lost if the game crashes.")
@@ -532,6 +539,9 @@ local function CreateAHWindow()
     w.scan = FlatButton(foot, "Scan market", 150, 26, function() ns.RequestMarketScan(); ns.TradeRefresh() end,
         "Full auction house scan (the server allows one every 15 min). Deals are found when it finishes.")
     w.scan:SetPoint("RIGHT", save, "LEFT", -6, 0)
+    w.quick = FlatButton(foot, "Quick check", 120, 26, function() ns.QuickCheck(); ns.TradeRefresh() end,
+        "Between two full scans: looks up the deals found last and the best selling items again, up to 80, live. About 2 minutes; press again to stop. It only looks, it never buys.")
+    w.quick:SetPoint("RIGHT", w.scan, "LEFT", -6, 0)
 
     for _, t in ipairs(ns.tabList) do
         w.pages[t.key] = t.create(w)

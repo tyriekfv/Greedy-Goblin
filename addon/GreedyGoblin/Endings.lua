@@ -69,6 +69,11 @@ function ns.EndingOf(link)
 end
 
 function ns.EndingName(key) return key and Saved().names[key] end
+-- the ending to price an item by. Links of crafted things carry other extras (a bag, a potion): those are no ending
+function ns.PricedEnding(link)
+    local id, key = ns.ItemIDFromLink(link), ns.EndingOf(link)
+    return key and id and ns.IsGear(id) and ns.EndingName(key) and key or nil
+end
 
 -- the item's full name for the user
 function ns.FullName(id, key)

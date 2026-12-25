@@ -377,6 +377,7 @@ local SWITCHES = {
     { "saleAlert", "Popup when an auction sells" },
     { "saleSound", "Coin sound when an auction sells" },
     { "bagMarks", "AH / V / DE letters on items in the bags" },
+    { "tooltip", "Prices when you hover over an item" },
 }
 local function CreateSettings(w)
     local p = Page(w)

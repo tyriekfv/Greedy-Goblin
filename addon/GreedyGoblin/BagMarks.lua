@@ -7,16 +7,18 @@ local GetItemInfo = ns.GetItemInfo
 local Settings = ns.Settings
 local LOOK = { AH = "|cff5fd38dAH|r", V = "|cffffd100V|r", DE = "|cffc58cffDE|r" }
 
-local function AnyoneDisenchants()
+local AnyoneDisenchants
+function ns.AnyoneDisenchants()
     if ns.CanDisenchant() then return true end
     for _, c in pairs(GreedyGoblinDB.chars or {}) do if c.canDE then return true end end
     return false
 end
+AnyoneDisenchants = ns.AnyoneDisenchants
 
 -- "AH" | "V" | "DE" | nil, and what it brings per item
 function ns.BestUse(id, key, bound)
     local name, _, quality, _, _, _, _, _, _, _, sell, class = GetItemInfo(id)
-    if not name or Settings().keep[id] then return nil end
+    if not name or Settings().keep[id] or ns.ForCrafting and ns.ForCrafting(id) then return nil end
     sell = sell or 0
     local use, best = nil, 0
     if sell > 0 then use, best = "V", sell end
@@ -41,7 +43,7 @@ local function Mark(link, bound)
     local m = cache[k]
     if m == nil then
         local id = ns.ItemIDFromLink(link)
-        m = id and LOOK[ns.BestUse(id, ns.EndingOf(link), bound) or ""] or ""
+        m = id and LOOK[ns.BestUse(id, ns.PricedEnding(link), bound) or ""] or ""
         if id and not GetItemInfo(id) then return "" end   -- not loaded yet: asked again at the next look
         cache[k] = m
     end

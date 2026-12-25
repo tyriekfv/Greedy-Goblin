@@ -64,12 +64,36 @@ function ns.ScanInventory()
     c.money = GetMoney()
     c.canDE = (IsPlayerSpell and IsPlayerSpell(13262)) or false   -- Disenchant: plan.ps1 drafts disenchant buys only then
     c.bagsScanned = time()
+    pcall(ns.CountBankMaterials)
 end
 
+local bankOpen = false
 local function ScanBank()
+    if not bankOpen then return end    -- the game also reports bank changes at login, when nothing of the bank can be read
     local c = Char()
     c.bank = ScanBags(BankList())
     c.bankScanned = time()
+end
+
+-- how many crafting materials (of any character's recipes) are in this character's bank: the game knows that without a visit
+function ns.CountBankMaterials()
+    local Count = C_Item and C_Item.GetItemCount or GetItemCount
+    if not Count then return end
+    local c, seen = Char(), {}
+    c.bank = c.bank or {}
+    for _, x in pairs(GreedyGoblinDB.chars) do
+        for _, p in pairs(x.professions or {}) do
+            for _, r in ipairs(p.recipes or {}) do
+                for _, g in ipairs(r.reagents) do
+                    if not seen[g.id] then
+                        seen[g.id] = true
+                        local all, bags = Count(g.id, true, false, true), Count(g.id)
+                        if all and bags then c.bank[g.id] = all > bags and all - bags or nil end
+                    end
+                end
+            end
+        end
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -205,6 +229,8 @@ end)
 for _, e in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_MONEY" }) do
     ns.On(e, function() ns.Soon(ns.ScanInventory) end)
 end
+ns.On("BANKFRAME_OPENED", function() bankOpen = true end)
+ns.On("BANKFRAME_CLOSED", function() bankOpen = false end)
 for _, e in ipairs({ "BANKFRAME_OPENED", "PLAYERBANKSLOTS_CHANGED" }) do
     ns.On(e, function() ns.Soon(ScanBank) end)
 end

@@ -8,7 +8,7 @@ local function check(name, cond, info)
     else failed = failed + 1; io.write("  FAIL  ", name, info ~= nil and ("  (" .. tostring(info) .. ")") or "", "\n") end
 end
 local FILES = { "Core.lua", "Inventory.lua", "Prices.lua", "Endings.lua", "Professions.lua", "MarketScan.lua", "LiveScan.lua", "AhLog.lua",
-    "Ledger.lua", "Plan.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Browse.lua", "Alerts.lua", "BagMarks.lua", "Switch.lua", "Commands.lua" }
+    "Ledger.lua", "Plan.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Crafting.lua", "Browse.lua", "Alerts.lua", "BagMarks.lua", "Tooltip.lua", "Switch.lua", "Commands.lua" }
 local DIR = "addon/GreedyGoblin"
 
 M.items[2589] = { name = "Linen Cloth", sell = 13, commodity = true }
@@ -111,7 +111,7 @@ end
 check("all " .. #ns.tabList .. " tabs open", ok, bad)
 local order = {}
 for _, t in ipairs(ns.tabList) do order[#order + 1] = t.key end
-check("order", table.concat(order, " ") == "home queue browse snipe gap ending de vendor bags auctions sales prices settings", table.concat(order, " "))
+check("order", table.concat(order, " ") == "home queue browse snipe gap ending de vendor bags auctions sales crafting prices settings", table.concat(order, " "))
 win.tabs.snipe:Click()
 local r = win.pages.snipe.list.rows[1]
 check("snipes tab: the writ, already queued", r.entry and r.entry.id == 7010 and r.add.label:GetText() == "Queued", r.add.label:GetText())
@@ -259,6 +259,44 @@ check("CraftAdvisor off: offers to fetch its history", M.popup == "GREEDYGOBLIN_
 StaticPopupDialogs.GREEDYGOBLIN_FETCH.OnAccept()
 check("fetch: CraftAdvisor on, reload", on == "CraftAdvisor" and M.reloaded)
 GreedyGoblinDB.tookOver = 1; M.Run(5)
+
+io.write("prices in tooltips\n")
+do
+local hook, lines
+TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) hook = fn end }
+Enum.TooltipDataType = { Item = 0 }
+issecretvalue = function(v) return v == "secret" end
+GameTooltip = GameTooltip or CreateFrame()
+GameTooltip.AddLine = function(_, t) table.insert(lines, t) end
+GameTooltip.AddDoubleLine = function(_, a, b) table.insert(lines, a .. "=" .. b) end
+for _, f in ipairs(M.frames) do if f._scripts and f._scripts.OnEvent then pcall(f._scripts.OnEvent, f, "PLAYER_LOGIN") end end
+local function Tip(data, tip) lines = {}; M.clock = M.clock + 10; hook(tip or GameTooltip, data); return table.concat(lines, "|") end
+local m = GreedyGoblinDB.market or {}; GreedyGoblinDB.market = m
+local old = m.latest
+m.latest = { time = time() - 600, items = { [4306] = ns.PriceStats({ { 1500, 10 }, { 2100, 40 } }) } }
+ns.Settings().keep[4306] = nil
+local t = Tip({ id = 4306, hyperlink = "|Hitem:4306|h[x]|h" })
+check("market, lowest, sales and best use", t:find("your realm=2000", 1, true) and t:find("Lowest, .-=1500") and t:find("region=100", 1, true) and t:find("Best use: Post it", 1, true), t)
+t = Tip({ id = 118, hyperlink = "|Hitem:118|h[x]|h" })
+check("nothing listed; a merchant pays more", t:find("none listed", 1, true) and t:find("Sell to a merchant=40", 1, true), t)
+m.latest.time = time() - 90000; tsm.DBMinBuyout = { [4306] = 1700 }
+t = Tip({ id = 4306 }); check("old scan: TSM's lowest", t:find("from TSM=1700", 1, true), t)
+t = Tip({ id = 4306, hyperlink = "|Hitem:4306::::::::60:::1:1:9999|h[Silk Cloth]|h" })
+check("a crafted item's link: still the normal price", t:find("your realm=2000", 1, true) and t:find("Post it", 1, true), t)
+local held, wasID = 118, C_Item.GetItemID
+C_Item.GetItemID = function() return held end
+C_Item.GetItemLocation, C_Item.DoesItemExist, C_Item.IsBound = function() return {} end, function() return true end, function() return true end
+t = Tip({ id = 4306, guid = "x" }); check("another item's soulbound state doesn't count", t:find("Market", 1, true), t)
+held, M.items[7777], tsm.DBMarket[7777] = 7777, { name = "Bound Cloak", sell = 150, bind = 2, classID = 4 }, 2000
+t = Tip({ id = 7777 }); check("not soulbound yet: its market value", t:find("your realm=2000", 1, true), t)
+t = Tip({ id = 7777, guid = "x" }); check("soulbound: no auction prices", not t:find("Market", 1, true) and t:find("Sell to a merchant", 1, true), t)
+C_Item.GetItemID = wasID
+check("values the game hides are left alone", Tip({ id = "secret" }) == "")
+check("an item the game doesn't know yet", Tip({ id = 424242 }) == "")
+check("other tooltips stay as they are", Tip({ id = 4306 }, CreateFrame()) == "")
+ns.Settings().tooltip = false; check("can be switched off", Tip({ id = 4306 }) == ""); ns.Settings().tooltip = true
+m.latest = old
+end
 
 io.write("away from the auction house\n")
 M.Fire("AUCTION_HOUSE_CLOSED"); M.Run(1)

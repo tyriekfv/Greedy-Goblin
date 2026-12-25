@@ -157,6 +157,7 @@ local DEFAULTS = {
     saleAlert = true,        -- a popup when an auction sells (Alerts.lua) ...
     saleSound = true,        -- ... and a coin sound
     bagMarks = true,         -- AH / V / DE on the items in the bags (BagMarks.lua)
+    tooltip = true,          -- prices in item tooltips (Tooltip.lua)
     postDuration = 3,        -- longest posting time: 1 = 2 h, 2 = 8 h, 3 = 24 h (8 h when 24 h costs a big deposit, Trade.lua)
 }
 

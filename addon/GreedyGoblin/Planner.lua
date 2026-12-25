@@ -18,10 +18,11 @@ local function Deposit(sell, market, qty)
 end
 
 -- what posting qty of an item brings: after the cut, at the usual realm price when the market value was pulled far up, and with
--- the deposits of listings that don't sell and are posted again (deposit / sale rate)
+-- the deposits lost on listings that don't sell and are posted again. The deposit of the one that sells comes back with the
+-- money (seen in the sale mails), so it is deposit * (1 / sale rate - 1); sale rate not known: one lost deposit
 function ns.PostNet(id, qty, sell, market)
     local rate = ns.SalesOf and ns.SalesOf(id)
-    return ns.ResaleValue(id, market) * (1 - ns.AH_CUT) * qty - Deposit(sell, market, qty) / math.max(rate or 1, 0.05)
+    return ns.ResaleValue(id, market) * (1 - ns.AH_CUT) * qty - Deposit(sell, market, qty) * (1 / math.min(1, math.max(rate or 0.5, 0.05)) - 1)
 end
 
 -- every item in the bags: { id, qty, market?, each, act, why }, best value first.
@@ -43,6 +44,7 @@ function ns.BagPlan()
         elseif c.bound[id] then e.each, e.why = 0, "soulbound"
         elseif (q.de[id] or 0) > 0 then e.why = "bought to disenchant"
         elseif (q.vendor[id] or 0) > (q.bagVendor and q.bagVendor[id] or 0) then e.act, e.each, e.why = "vendor", sell, "bought to sell to a merchant"
+        elseif ns.ForCrafting and ns.ForCrafting(id) then e.why = "material for a craft you planned"
         elseif quality == 0 then e.act, e.each, e.why = "vendor", sell, "junk: the merchant button sells it"
         else
             local net = market and ns.PostNet(id, qty, sell, price) or 0

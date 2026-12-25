@@ -7,8 +7,11 @@ An auction house addon for World of Warcraft Forever: finds deals, plans what to
 - **Browse** - search the auction house by name, category, class, quality, level, item level and price, and buy by hand
 - **Deals** - snipes, gap flips, good endings, disenchant, to merchant: a tab each
 - **My bags** - what is worth posting, what a merchant pays more for, what you keep
+- **Crafting** - what each recipe of all your characters really earns: materials priced listing by listing, income at the realm's market value after the cut, how fast it sells, how many are worth making
 - **My auctions, Sales, Prices, Settings**
 - **Sale popup** - tells you when an auction sells, with the price after the cut
+- **Quick check** - between two full scans, looks up the best 80 items again, live
+- **Prices when you hover over an item** - market value, lowest listing, sales, what you paid, best use
 - **Letters in your bags** (EllesmereUI Bags) - AH: post it, V: sell it to a merchant, DE: disenchant it
 
 Nothing is automated: every purchase, post and cancel needs its own press. Prices come from TradeSkillMaster (recommended) or Auctionator.

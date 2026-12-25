@@ -699,6 +699,44 @@ ns.SetGapProfit(500); check("lowered: shown again without a scan, not queued by 
 gapScan.items, q.steps = gapItems, {}
 end
 
+io.write("quick check\n")
+do
+local gapScan = GreedyGoblinDB.market.latest
+local keep, keepFound = gapScan.items, ns.found
+local function Fresh() gapScan.items = { [4306] = ns.PriceStats({ { 2000, 100 } }, 20), [2318] = ns.PriceStats({ { 10000, 50 } }, 20), [10940] = ns.PriceStats({ { 3000, 9 } }) }; ns.found = {}; q.steps = {} end
+q.gap[4306], q.resell[4306], q.cost[4306], M.bags[0][2] = nil, nil, nil, nil
+if me.auctions then me.auctions.items = {} end
+M.money = 1000000; Fresh()
+M.listings[4306] = { { 1000, 40 }, { 1600, 100 }, { 1700, 300 } }; M.listings[2318] = {}
+M.searches = {}
+local calls = #M.calls
+ns.QuickCheck(); M.Run(0.1)
+check("quick check: running, the queue waits", ns.quick and ns.trade.phase == "job", ns.trade.phase)
+ns.TradeNext(); ns.TradeSkip()
+check("Next and Skip do nothing meanwhile", ns.quick and #M.calls == calls)
+M.Run(60)
+local s = {}; for _, id in ipairs(M.searches) do s[id] = true end
+check("looks up what sells, not what doesn't", s[4306] and s[2318] and not s[10940])
+check("a new deal is found and queued", q.steps[1] and q.steps[1].id == 4306 and M.Printed("1 new deal"), q.steps[1] and q.steps[1].src)
+check("nothing listed any more: out of the scan", gapScan.items[2318] == nil and gapScan.items[4306].t == time())
+check("no auction house action by itself", #M.calls == calls)
+check("finished: the queue goes on", not ns.quick and ns.trade.phase == "ready", ns.trade.phase)
+ns.TradeSkip(); M.Run(5)
+ns.QuickCheck(); M.Run(60)
+check("a skipped deal is found again but not queued again", #ns.FoundDeals() == 1 and #q.steps == 0, #q.steps)
+ns.ToggleDeal(ns.found[1]); M.Run(5); ns.FindDeals(true); M.Run(5)
+check("Add puts it back for good", #q.steps == 1, #q.steps)
+Fresh(); M.listings[2318] = { { 10000, 5 } }
+ns.QuickCheck(); M.Run(0.1); ns.QuickCheck(); M.Run(10)
+check("a second press stops it", not ns.quick and M.Printed("1 of 2 items"), ns.trade.msg)
+Fresh(); ns.QuickCheck(); M.Run(0.1); M.Fire("AUCTION_HOUSE_CLOSED"); M.Run(10)
+check("closing the auction house ends it", not ns.quick and ns.trade.phase == "idle")
+M.Fire("AUCTION_HOUSE_SHOW"); M.Run(5)
+Fresh(); ns.QuickCheck(); M.Run(5); M.Run(20)
+check("works again afterwards", not ns.quick and #ns.FoundDeals() == 1, #ns.FoundDeals())
+gapScan.items, ns.found, q.steps = keep, keepFound, {}
+end
+
 local out = os.getenv("WF_SAVEDVARS")
 if out then
     local function ser(v, ind)
