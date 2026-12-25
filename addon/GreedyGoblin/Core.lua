@@ -95,10 +95,16 @@ local function Remember(id, ...)
     if (...) ~= nil then known[id] = { n = select("#", ...), ... } end
     return ...
 end
+-- Some items have a merchant price that no merchant pays ("The merchant doesn't want that item"): learned from the bags and
+-- from refusals (Trade.lua), kept in GreedyGoblinDB.noVendor. Everywhere in the addon their merchant price is 0
+local REFUSED = { [5530] = true }   -- Blinding Powder: 1s25c by the game, refused on 2026-12-25
+function ns.NoVendor(id) return REFUSED[id] or GreedyGoblinDB and GreedyGoblinDB.noVendor and GreedyGoblinDB.noVendor[id] and true or false end
 function ns.GetItemInfo(id)
+    if not (id and known[id]) then Remember(id, (C_Item and C_Item.GetItemInfo or GetItemInfo)(id)) end
     local k = id and known[id]
-    if k then return unpack(k, 1, k.n) end
-    return Remember(id, (C_Item and C_Item.GetItemInfo or GetItemInfo)(id))
+    if not k then return end
+    if (k[11] or 0) > 0 and ns.NoVendor(tonumber(id) or id) then k[11] = 0 end
+    return unpack(k, 1, k.n)
 end
 
 function ns.AgoText(t)
@@ -220,6 +226,8 @@ ns.On("ADDON_LOADED", function()
     GreedyGoblinDB.addonVersion = meta and meta(ADDON, "Version") or "?"
     GreedyGoblinDB.addonLoaded = time()
     ns.Settings()
+    GreedyGoblinDB.noVendor = GreedyGoblinDB.noVendor or {}
+    for id in pairs(REFUSED) do GreedyGoblinDB.noVendor[id] = true end   -- the desktop app reads it there
     -- before 1.3 the addon kept per-item price history in the file; the scripts keep it now
     if GreedyGoblinDB.market then GreedyGoblinDB.market.history = nil; GreedyGoblinDB.market.sellerHistory = nil end
 end)

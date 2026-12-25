@@ -237,7 +237,7 @@ local function CreateQueuePage(w)
     p.list = List(p, { { "", 60 }, { "Item", 245 }, { "Qty", 45, "RIGHT" }, { "Presses", 55, "RIGHT" }, { "Price", 100, "RIGHT" }, { "Total", 110, "RIGHT" },
         { "Profit about", 105, "RIGHT" }, { "From", 91, "RIGHT" } }, function(r, s)
         local c = r.cells
-        local price = s.a == "buy" and s.max or s.price
+        local price = s.a == "buy" and s.max or s.a == "post" and s.shown or s.price
         c[1]:SetText(KIND[s.a] or s.a)
         c[2]:SetText(ns.StepName(s) .. (ns.TradeParked(s) and " |cffaaaaaa(in mail)|r" or ""))
         c[3]:SetText(tostring(s.qty or 1))

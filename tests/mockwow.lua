@@ -95,7 +95,7 @@ C_Container = {
 M.used = {}
 ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
 C_Item = { GetItemID = function(loc) local s = M.bags[loc.bag][loc.slot]; return s and s[1] end, GetItemLink = function() return nil end }
-Enum = { AuctionHouseSortOrder = { Price = 0 }, AuctionStatus = { Active = 0, Sold = 1 } }
+Enum = { BagIndex = { ReagentBag = 5, CharacterBankTab_1 = 6, CharacterBankTab_2 = 7 }, AuctionHouseSortOrder = { Price = 0 }, AuctionStatus = { Active = 0, Sold = 1 } }
 
 -- auction house: listings[id] = { { unit, qty, auctionID?, own? } }; M.calls records protected calls
 M.listings, M.calls, M.owned = {}, {}, {}

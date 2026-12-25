@@ -16,7 +16,8 @@ GreedyGoblinDB = {
 ["gold"] = { ["last"] = { ["A"] = 777 }, ["log"] = { { ["char"] = "A", ["bal"] = 900, ["d"] = -100, ["ctx"] = "ah", ["t"] = NOW-60 }, { ["char"] = "A", ["bal"] = 777, ["d"] = -123, ["ctx"] = "vendor", ["t"] = NOW-50 } } },
 ["chars"] = { ["A"] = { ["money"] = 0, ["listed"] = { ["t"] = NOW, ["list"] = { { ["id"] = 7, ["name"] = "Dye", ["qty"] = 2, ["unit"] = 1400 }, { ["id"] = 7, ["name"] = "Dye", ["qty"] = 3, ["unit"] = 1400 }, { ["id"] = 7, ["name"] = "Dye of the Eagle", ["qty"] = 1, ["unit"] = 9 } } } } },
 ["endings"] = { ["names"] = { [55] = "of the Eagle" } },
-["found"] = { ["t"] = NOW-500, ["list"] = { { ["a"] = "buy", ["id"] = 7, ["profit"] = 9, ["src"] = "gap", ["qty"] = 7 }, { ["a"] = "buy", ["id"] = 7, ["profit"] = 3, ["src"] = "gap" }, { ["a"] = "buy", ["id"] = 8, ["var"] = "55", ["profit"] = 5, ["src"] = "ending" } } },
+["noVendor"] = { [5530] = true },
+["found"] = { ["t"] = NOW-500, ["list"] = { { ["a"] = "buy", ["id"] = 5530, ["profit"] = 99, ["src"] = "vendor" }, { ["a"] = "buy", ["id"] = 7, ["profit"] = 9, ["src"] = "gap", ["qty"] = 7 }, { ["a"] = "buy", ["id"] = 7, ["profit"] = 3, ["src"] = "gap" }, { ["a"] = "buy", ["id"] = 8, ["var"] = "55", ["profit"] = 5, ["src"] = "ending" } } },
 ["queue"] = { ["steps"] = { { ["a"] = "post", ["id"] = 8, ["price"] = 5, ["why"] = "|cff00ff00at|r 3|TInterface\\MoneyFrame\\UI-SilverIcon:14:14:2:0|t" } } },
 }
 '''

@@ -174,7 +174,7 @@ end
 -- that can be sold (not soulbound)
 local function Slots(id, var)
     local out = {}
-    for bag = 0, (NUM_BAG_SLOTS or 4) do
+    for _, bag in ipairs(ns.BagList()) do
         for slot = 1, (GetNumSlots(bag) or 0) do
             local link = GetSlotLink(bag, slot)
             if ns.ItemIDFromLink(link) == id and (var == nil or ((ns.EndingOf(link) or "") == var and not IsBound(bag, slot))) then
@@ -582,6 +582,25 @@ local function DroppedTo(id, rows, market)
     end
 end
 
+-- Never undercut: when every other listing is above the market value, a post matches the cheapest one. One or two units
+-- can be a joke price: those count up to 2.5 times the market value. Returns that price, or nil
+local function LiftedTo(rows, market)
+    if not rows[1] or rows[1][1] <= market or HasEndings(rows) then return nil end
+    local all = 0
+    for _, r in ipairs(rows) do all = all + r[2] end
+    return all >= 3 and rows[1][1] or math.min(rows[1][1], math.floor(market * ns.ENDING_MAX))
+end
+
+-- the same before the live check, from the last market scan: what a post is likely to be priced at (for the lists)
+function ns.PostPrice(id, market)
+    local m = GreedyGoblinDB.market and GreedyGoblinDB.market.latest
+    local it = m and time() - (m.time or 0) < 3 * 3600 and m.items and m.items[id]
+    if not (market and it) or it.v then return market end   -- v: gear with endings
+    local rows = {}
+    for p, q in tostring(it.ladder or ""):gmatch("(%d+):(%d+)") do table.insert(rows, { tonumber(p), tonumber(q) }) end
+    return LiftedTo(rows, market) or market
+end
+
 -- Other players' listings below the market price: one buy step that clears them all, or nil and why not.
 -- Worth it when every one can be bought (gear: one item per auction), reselling them all still pays after the AH
 -- cut (at ns.ResaleValue: the realm's market value, or its longer history when that was pulled far up), and the
@@ -679,10 +698,16 @@ local function PreparePost(s, res)
     elseif low then
         note = string.format("\nothers ask %s, below %s (%s): listed at the realm price.", Money(low), paid == floor and "what you paid plus the AH cut" or "what a merchant pays", Money(floor)) .. note
     end
+    local lifted = not s.var and LiftedTo(rows, price)
+    if lifted then
+        note = string.format("\nmarket value is only %s, but nobody sells below %s.", Money(price), Money(rows[1][1])) .. note
+        price, label = lifted, lifted == rows[1][1] and "the lowest listing," or ns.ENDING_MAX .. "x market,"
+    end
     if price < floor then
         price, label = floor, paid == floor and "what you paid plus the AH cut," or "what a merchant pays plus the AH cut,"
         note = string.format("\nmarket is only %s.", Money(market)) .. note
     end
+    s.shown = price   -- for the list: the price it is posted at (s.price stays the market value)
     if res.commodity then
         local n = math.min(s.qty, inBags)
         local dur, dep = Duration(price * n, function(d) return C_AuctionHouse.CalculateCommodityDeposit(s.id, d, n) end)
@@ -819,12 +844,13 @@ function ns.CheckUndercuts()
                 if res and market then
                     local myLow = nil
                     -- a listing at our cost floor is as low as it goes: never cancelled for being above market
-                    local top = math.max(market, PaidFloor(id) or 0)
+                    local price = math.floor(not var and LiftedTo(rows, market) or market)   -- what it would be posted at now
+                    local top = math.max(price, PaidFloor(id) or 0)
                     for _, a in ipairs(mine) do
                         local unit = a[4]
                         if unit and unit > top * 1.05 and unit * a[3] >= 10000 then
                             table.insert(steps, { a = "cancel", id = id, var = var, auction = a[1], qty = 1, price = math.floor(market), src = "undercut",
-                                why = string.format("your price %s is above market %s: repost at market", Money(unit), Money(market)) })
+                                why = string.format("your price %s is above %s %s: repost at that", Money(unit), price > market and "the lowest listing" or "market", Money(price)) })
                             cancels = cancels + 1
                         elseif unit then myLow = math.min(myLow or unit, unit) end
                     end
@@ -1094,7 +1120,7 @@ end
 -- the deals to show: gap flips only from the least profit chosen on their tab
 function ns.FoundDeals()
     local out = {}
-    for _, d in ipairs(ns.found or {}) do if d.src ~= "gap" or d.profit >= GapLeast() then table.insert(out, d) end end
+    for _, d in ipairs(ns.found or {}) do if (d.src ~= "gap" or d.profit >= GapLeast()) and (d.src ~= "vendor" or not ns.NoVendor(d.id)) then table.insert(out, d) end end
     return out
 end
 -- the least profit of gap flips was changed: the ones below it leave the queue (not the one being bought right now)
@@ -1137,7 +1163,7 @@ function ns.QueueResell()
     for _, s in ipairs(q.steps) do if s.a == "post" then have[s.id] = true end end
     local want = {}
     for id, n in pairs(q.resell) do if n > 0 then want[id] = true end end
-    for bag = 0, (NUM_BAG_SLOTS or 4) do
+    for _, bag in ipairs(ns.BagList()) do
         for slot = 1, (GetNumSlots(bag) or 0) do
             local id = ns.ItemIDFromLink(GetSlotLink(bag, slot))
             if id and ENCHANT_MATS[id] then want[id] = true end
@@ -1266,7 +1292,7 @@ function ns.TradeClear() StaticPopup_Show("GREEDYGOBLIN_CLEAR") end
 local function VendorPlan()   -- { {bag, slot, id, count} } of what the merchant button sells now
     local q, out, left = Q(), {}, {}
     for id, n in pairs(q.vendor) do left[id] = n end
-    for bag = 0, (NUM_BAG_SLOTS or 4) do
+    for _, bag in ipairs(ns.BagList()) do
         for slot = 1, (GetNumSlots(bag) or 0) do
             local id = ns.ItemIDFromLink(GetSlotLink(bag, slot))
             if id then
@@ -1284,9 +1310,62 @@ local function VendorPlan()   -- { {bag, slot, id, count} } of what the merchant
     return out
 end
 
+-- a merchant refuses this item, whatever its price says: no merchant deals with it any more. What was bought for a
+-- merchant is posted at the auction house instead (held: how many are in the bags)
+function ns.RefusedByMerchant(id, held)
+    local _, _, _, _, _, _, _, _, _, _, sell = GetItemInfo(id)
+    if (sell or 0) == 0 then return end   -- known already, or never had a price
+    GreedyGoblinDB.noVendor = GreedyGoblinDB.noVendor or {}
+    GreedyGoblinDB.noVendor[id] = true
+    local q = Q()
+    local bought = held or q.vendor[id] or 0
+    q.vendor[id] = nil
+    if q.bagVendor then q.bagVendor[id] = nil end
+    if bought > 0 and q.cost[id] then q.resell[id] = (q.resell[id] or 0) + bought end
+    if T.phase == "idle" or T.phase == "ready" or T.phase == "search" then
+        for j = #q.steps, 1, -1 do if q.steps[j].id == id and q.steps[j].use == "vendor" then table.remove(q.steps, j) end end
+    end
+    if ns.RepaintBags then ns.RepaintBags() end
+    print(string.format("|cff33ff99Greedy Goblin|r merchants don't buy %s, though the game shows a price of %s: remembered, no more merchant deals with it.",
+        Name(id), Money(sell)))
+end
+
+-- what was offered to the merchant lately. A refusal doesn't say which item it was: it is what is still in its slot
+-- afterwards, and nothing is learned when more is left than was refused (a slow server)
+local tries, refusals = {}, 0
+local merchantOpen = false
+local function Offered(bag, slot)
+    local id = ns.ItemIDFromLink(GetSlotLink(bag, slot))
+    if merchantOpen and id then table.insert(tries, { bag, slot, id, SlotCount(bag, slot), GetTime() }) end
+end
+local function LearnRefusals()
+    local left, held, seen = 0, {}, {}
+    for _, t in ipairs(tries) do
+        local slot = t[1] .. ":" .. t[2]   -- clicked twice: still one stack
+        if not seen[slot] and ns.ItemIDFromLink(GetSlotLink(t[1], t[2])) == t[3] and SlotCount(t[1], t[2]) == t[4] then
+            if not held[t[3]] then left = left + 1 end
+            held[t[3]], seen[slot] = (held[t[3]] or 0) + t[4], true
+        end
+    end
+    if left <= refusals then for id, n in pairs(held) do ns.RefusedByMerchant(id, n) end end
+    tries, refusals = {}, 0
+end
+ns.On("MERCHANT_SHOW", function() merchantOpen, tries, refusals = true, {}, 0 end)
+ns.On("MERCHANT_CLOSED", function() merchantOpen = false end)
+ns.On("UI_ERROR_MESSAGE", function(_, _, msg)
+    if #tries == 0 or msg ~= (ERR_VENDOR_DOESNT_BUY or "The merchant doesn't want that item.") then return end
+    for i = #tries, 1, -1 do if GetTime() - tries[i][5] > 5 then table.remove(tries, i) end end
+    refusals = refusals + 1
+    if refusals == 1 then C_Timer.After(2, LearnRefusals) end
+end)
+ns.On("PLAYER_LOGIN", function()   -- items the player sells by hand (right-click)
+    if C_Container and C_Container.UseContainerItem then hooksecurefunc(C_Container, "UseContainerItem", function(bag, slot) pcall(Offered, bag, slot) end) end
+end)
+
 function ns.SellToVendor()
     local q, sold, gold = Q(), 0, 0
     for _, e in ipairs(VendorPlan()) do
+        Offered(e[1], e[2])
         UseSlot(e[1], e[2])
         if q.vendor[e[3]] then
             q.vendor[e[3]] = q.vendor[e[3]] - e[4]

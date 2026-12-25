@@ -84,7 +84,7 @@ sealed partial class Report
             var now = scan.Table(id);
             var ladder = (now.Text("ladder") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(t => t.Split(':'))
                 .Where(t => t.Length == 2 && double.TryParse(t[0], out _) && double.TryParse(t[1], out _)).Select(t => (double.Parse(t[0]), double.Parse(t[1]))).ToList();
-            Facts[id] = new Fact(names.GetValueOrDefault(id), i.Num("vendorSell"), i.Num("stack", 1), now["v"] != null, now.NumOrNull("min"), ladder, now.Num("q"), held.GetValueOrDefault(id), bought.GetValueOrDefault(id));
+            Facts[id] = new Fact(names.GetValueOrDefault(id), db.Table("noVendor").Is(id) ? 0 : i.Num("vendorSell"), i.Num("stack", 1), now["v"] != null, now.NumOrNull("min"), ladder, now.Num("q"), held.GetValueOrDefault(id), bought.GetValueOrDefault(id));
         }
     }
 
@@ -237,7 +237,8 @@ sealed partial class Report
         var found = db.Table("found");
         double at = found.Num("t"), least = db.Table("settings").Num("gapProfit");   // hidden in the addon: hidden here
         var bought = db.Table("ahLog").Tables.Where(e => e.Text("kind") is "bought" or "buyout" && e.Num("t") >= at).Select(e => Key(e.Num("id"))).ToHashSet();
-        return found.Table("list").Tables.Where(d => d.Text("a") == "buy" && (d.Text("src") != "gap" || d.Num("profit") >= least)).Select(d =>
+        return found.Table("list").Tables.Where(d => d.Text("a") == "buy" && (d.Text("src") != "gap" || d.Num("profit") >= least)
+            && !(d.Text("src") == "vendor" && db.Table("noVendor").Is(Key(d.Num("id"))))).Select(d =>
         {
             var id = Key(d.Num("id"));
             return new Deal(d.Text("src") ?? "", NameOf(d, id), d.Num("qty", 1), d.Num("max"), d.Num("cost"),
@@ -255,7 +256,7 @@ sealed partial class Report
     }
 
     List<QueueStep> Queue() => db.Table("queue").Table("steps").Tables.Select(s =>
-        new QueueStep(s.Text("a") ?? "", NameOf(s, Key(s.Num("id"))), s.Num("qty", 1), s.NumOrNull("price") ?? s.NumOrNull("max"), Plain(s.Text("why") ?? ""))).ToList();
+        new QueueStep(s.Text("a") ?? "", NameOf(s, Key(s.Num("id"))), s.Num("qty", 1), s.NumOrNull("shown") ?? s.NumOrNull("price") ?? s.NumOrNull("max"), Plain(s.Text("why") ?? ""))).ToList();
 
     /// <summary>Game text without its colors, with coin pictures as g, s, c.</summary>
     public static string Plain(string text)

@@ -381,6 +381,43 @@ M.used = {}
 M.Fire("MERCHANT_SHOW")
 ns.SellToVendor()
 check("sells the two 20-stacks bought and the grey junk, not the player's own 50", #M.used == 3 and q.vendor[2589] == nil, #M.used)
+do
+    local cloth = ns.GetItemInfo and select(11, ns.GetItemInfo(2589))
+    M.Run(6)
+    check("no refusal: nothing learned, though the slots look the same", not ns.NoVendor(2589) and not ns.NoVendor(4865) and cloth == 13)
+    M.items[7030] = { name = "Odd Powder", sell = 125, commodity = true }
+    local b2, b3 = M.bags[2][2], M.bags[2][3]
+    M.bags[2][2] = { 7030, 20 }; q.cost[7030] = { qty = 20, paid = 2400 }; q.vendor[7030] = 20
+    C_Container.UseContainerItem(2, 2)   -- right-clicked by the player
+    M.Fire("UI_ERROR_MESSAGE", 1, "The merchant doesn't want that item."); M.Run(5)
+    check("refused by the merchant: learned, its merchant price counts as 0", ns.NoVendor(7030) and select(11, ns.GetItemInfo(7030)) == 0)
+    check("... and what was bought goes to the auction house instead", not q.vendor[7030] and q.resell[7030] == 20, q.resell[7030])
+    local found = ns.found
+    ns.found = { { a = "buy", src = "vendor", id = 7030, qty = 1, max = 1, cost = 1, profit = 1 } }
+    check("... and its merchant deals are gone", #ns.FoundDeals() == 0, #ns.FoundDeals())
+    ns.found = found
+    check("Blinding Powder is known from the start", ns.NoVendor(5530) and GreedyGoblinDB.noVendor[5530])
+    M.bags[2][2], q.cost[7030], q.resell[7030] = b2, nil, nil
+end
+do
+    M.items[7040] = { name = "White Flower", sell = 2, commodity = true }
+    tsm.DBMarket[7040] = 100
+    M.bags[5], M.bags[6] = { { 7040, 20 }, { 7040, 20 } }, { { 7040, 7 } }
+    local e
+    for _, x in ipairs(ns.BagPlan()) do if x.id == 7040 then e = x end end
+    check("the reagent bag counts: 40 flowers to post", e and e.qty == 40 and e.act == "post", e and e.qty)
+    M.Fire("BANKFRAME_OPENED"); M.Run(2)
+    check("the bank is read by its tabs, without the reagent bag", ns.Char().bank and ns.Char().bank[7040] == 7, ns.Char().bank and ns.Char().bank[7040])
+    M.Fire("AUCTION_HOUSE_SHOW"); M.Run(1)
+    local steps = q.steps
+    M.listings[7040] = { { 100, 500 } }
+    q.steps = { { a = "post", id = 7040, qty = 40, src = "bags" } }
+    ns.TradePrepare(); M.Run(5); ns.TradeNext()
+    check("posted from the reagent bag", M.Last()[1] == "PostCommodity" and M.Last()[2] == 5 and M.Last()[5] == 40, table.concat({ tostring(M.Last()[1]), tostring(M.Last()[2]), tostring(M.Last()[5]) }, " "))
+    M.Fire("AUCTION_HOUSE_AUCTION_CREATED", 950); M.bags[5], M.bags[6], M.listings[7040] = nil, nil, nil; M.Run(3)
+    q.steps = steps
+    M.Fire("AUCTION_HOUSE_CLOSED")
+end
 M.bags[1][4] = nil
 M.SetMoney(M.money + 520)
 last = GreedyGoblinDB.gold.log[#GreedyGoblinDB.gold.log]
@@ -610,7 +647,35 @@ ns.TradePrepare(); M.Run(5)
 check("many relisted cheap: not followed below what was paid", ns.trade.text:find("the next price up, 1500 each"), ns.trade.text)
 M.listings[4306] = { { 2600, 100 } }
 ns.TradePrepare(); M.Run(5)
-check("everything above market: posted at market", ns.trade.text:find("market 2000 each"), ns.trade.text)
+check("everything above market: the cheapest one is matched, not undercut", ns.trade.text:find("the lowest listing, 2600 each"), ns.trade.text)
+M.listings[4306] = { { 90000, 1 } }
+ns.TradePrepare(); M.Run(5)
+check("a single joke price is followed only up to 2.5 times market", ns.trade.text:find("2.5x market, 5000 each"), ns.trade.text)
+do   -- as on 2026-12-25: a writ worth 4s35c, the cheapest of 33 at 41s97c
+    local steps, bag, own = q.steps, M.bags[2][1], M.owned
+    M.items[7020] = { name = "Quiver Writ", sell = 1, classID = 0, quality = 3 }
+    tsm.DBMarket[7020] = 435
+    M.bags[2][1] = { 7020, 1 }
+    M.listings[7020] = { { 4197, 3, 901 }, { 4500, 30, 902 } }
+    q.steps = { { a = "post", id = 7020, qty = 1, src = "bags" } }
+    ns.TradePrepare(); M.Run(5)
+    check("writ: 41s97c, and the window says why", ns.trade.text:find("the lowest listing, 4197 for") and ns.trade.text:find("nobody sells below 4197"), ns.trade.text)
+    check("writ: the queue list shows that price, the market value stays the market value", q.steps[1].shown == 4197 and q.steps[1].price == nil, q.steps[1].shown)
+    local items = GreedyGoblinDB.market.latest.items
+    items[7020] = { ladder = "4197:3,4500:30", q = 33, n = 33, min = 4197, med = 4500 }
+    local e
+    for _, x in ipairs(ns.BagPlan()) do if x.id == 7020 then e = x end end
+    check("writ: My bags shows 41s97c each", e and e.act == "post" and e.each == 4197 and e.market == 435, e and e.each)
+    items[7020] = nil
+    ns.TradeNext()
+    check("writ: posted at 41s97c", M.Last()[1] == "PostItem" and M.Last()[6] == 4197, M.Last()[6])
+    M.Fire("AUCTION_HOUSE_AUCTION_CREATED", 903); M.bags[2][1] = nil; M.Run(3)
+    M.owned = { { 903, 7020, 3, 4197 } }
+    ns.CheckUndercuts(); M.Run(10)
+    check("writ: not cancelled afterwards for being above market", #q.steps == 0, q.steps[1] and (q.steps[1].a .. " " .. tostring(q.steps[1].id) .. " " .. tostring(q.steps[1].why)))
+    M.bags[2][1], M.owned, M.listings[7020] = bag, own, nil
+    q.steps = steps
+end
 q.gap[4306] = time() - 4 * 86400; M.listings[4306] = { { 1500, 100 }, { 1700, 300 } }
 ns.TradePrepare(); M.Run(5)
 check("days later: the normal market price again", ns.trade.text:find("market 2000 each"), ns.trade.text)

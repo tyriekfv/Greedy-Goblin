@@ -156,7 +156,7 @@ local ABOUT = {
     gap = { "Buy the whole cheap part of a stackable item, then post at the next price up.", "Sell each" },
     ending = { "Green gear with a wanted ending (\"of the Bear\"), listed far below others with that ending.", "Sell each" },
     de = { "Gear that costs less than the dust and shards it disenchants into. \"Back in all\" is what the materials bring, on average, after the AH cut.", "Back in all" },
-    vendor = { "Listed for less than a merchant pays. Sure profit, usually small.", "Merchant pays" },
+    vendor = { "Listed for less than a merchant pays. Never sold it before? Try one first: a few items have a price no merchant pays.", "Merchant pays" },
 }
 -- the amounts - and + go through: small steps for small ones
 local GAP_LEAST = { 500, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10000, 15000, 20000, 30000, 40000, 50000, 75000, 100000, 200000, 500000 }
@@ -265,7 +265,7 @@ local function CreateBags(w)
         for _, e in ipairs(rows) do
             if e.act == "post" then post = post + e.each * e.qty elseif e.act == "vendor" then vendor = vendor + e.each * e.qty end
         end
-        p.sum:SetText(string.format("To post: %s at market. For a merchant: %s.", Money(post), Money(vendor)))
+        p.sum:SetText(string.format("To post: about %s. For a merchant: %s. The price is checked again before each post.", Money(post), Money(vendor)))
         p.list.data = rows
         p.list.Draw()
     end

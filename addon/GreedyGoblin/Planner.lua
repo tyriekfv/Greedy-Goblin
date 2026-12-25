@@ -36,7 +36,8 @@ function ns.BagPlan()
         sell = sell or 0
         local market = ns.ValueOf(id)
         local gear = class == 2 or class == 4
-        e.market, e.each = market, market or sell
+        local price = ns.PostPrice(id, market)   -- above market when nobody sells below it
+        e.market, e.each, e.price = market, price or sell, price
         if not name then e.why = "the game hasn't loaded this item yet"
         elseif st.keep[id] then e.kept, e.why = true, "you keep it"
         elseif c.bound[id] then e.each, e.why = 0, "soulbound"
@@ -44,7 +45,7 @@ function ns.BagPlan()
         elseif (q.vendor[id] or 0) > (q.bagVendor and q.bagVendor[id] or 0) then e.act, e.each, e.why = "vendor", sell, "bought to sell to a merchant"
         elseif quality == 0 then e.act, e.each, e.why = "vendor", sell, "junk: the merchant button sells it"
         else
-            local net = market and ns.PostNet(id, qty, sell, market) or 0
+            local net = market and ns.PostNet(id, qty, sell, price) or 0
             if market and net > sell * qty then e.act, e.why = "post", "the auction house pays more than a merchant"
             elseif sell > 0 and not gear then e.act, e.each, e.why = "vendor", sell, "a merchant pays more than the auction house after the cut and deposits"
             else e.each, e.why = 0, gear and "gear that is not worth posting: decide yourself" or "no price known" end
@@ -65,7 +66,7 @@ end
 ns.PostQueued = PostQueued
 local function AddPost(e)
     if PostQueued(e.id) then return false end   -- also what was bought to resell: it has its own step
-    table.insert(ns.TradeQueue().steps, { a = "post", id = e.id, qty = e.qty, price = e.market, src = "bags", why = e.why })
+    table.insert(ns.TradeQueue().steps, { a = "post", id = e.id, qty = e.qty, price = e.market, shown = e.price, src = "bags", why = e.why })
     return true
 end
 local function RemoveStep(step)

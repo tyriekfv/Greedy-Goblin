@@ -8,10 +8,32 @@ local Char, ItemIDFromLink = ns.Char, ns.ItemIDFromLink
 local GetNumSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
 local GetSlotLink = (C_Container and C_Container.GetContainerItemLink) or GetContainerItemLink
 
+-- the bags carried: backpack, bags and the reagent bag
+function ns.BagList()
+    local out = {}
+    for b = 0, (NUM_BAG_SLOTS or 4) do table.insert(out, b) end
+    local reagents = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
+    if reagents then table.insert(out, reagents) end
+    return out
+end
+-- the bank: tabs on WoW Forever, a bank window with bank bags on older clients
+local function BankList()
+    local out, index = {}, Enum and Enum.BagIndex
+    for i = 1, 9 do
+        local tab = index and index["CharacterBankTab_" .. i]
+        if tab then table.insert(out, tab) end
+    end
+    if #out > 0 then return out end
+    out[1] = BANK_CONTAINER or -1
+    local first = (NUM_BAG_SLOTS or 4) + 1
+    for b = first, first + (NUM_BANKBAGSLOTS or 6) - 1 do table.insert(out, b) end
+    return out
+end
+
 local function SlotCount(bag, slot)   -- count, soulbound
     if C_Container and C_Container.GetContainerItemInfo then
         local info = C_Container.GetContainerItemInfo(bag, slot)
-        return info and info.stackCount or 0, info and info.isBound or false
+        return info and info.stackCount or 0, info and info.isBound or false, info and info.hasNoValue
     end
     local _, count = GetContainerItemInfo(bag, slot)
     return count or 0, false
@@ -25,7 +47,8 @@ local function ScanBags(bagList)
         for slot = 1, n do
             local id = ItemIDFromLink(GetSlotLink(bag, slot))
             if id then
-                local count, isBound = SlotCount(bag, slot)
+                local count, isBound, noValue = SlotCount(bag, slot)
+                if noValue == true and ns.RefusedByMerchant then ns.RefusedByMerchant(id) end
                 items[id] = (items[id] or 0) + count
                 if isBound then bound[id] = true end
             end
@@ -36,21 +59,16 @@ end
 
 function ns.ScanInventory()
     if ns.GameGone() then return end
-    local bags = {}
-    for b = 0, (NUM_BAG_SLOTS or 4) do table.insert(bags, b) end
     local c = Char()
-    c.bags, c.bound = ScanBags(bags)
+    c.bags, c.bound = ScanBags(ns.BagList())
     c.money = GetMoney()
     c.canDE = (IsPlayerSpell and IsPlayerSpell(13262)) or false   -- Disenchant: plan.ps1 drafts disenchant buys only then
     c.bagsScanned = time()
 end
 
 local function ScanBank()
-    local bags = { BANK_CONTAINER or -1 }
-    local first = (NUM_BAG_SLOTS or 4) + 1
-    for b = first, first + (NUM_BANKBAGSLOTS or 6) - 1 do table.insert(bags, b) end
     local c = Char()
-    c.bank = ScanBags(bags)
+    c.bank = ScanBags(BankList())
     c.bankScanned = time()
 end
 
