@@ -19,6 +19,8 @@
 --   AHFrame.lua      the window: sidebar, trade queue, my auctions; at the AH in place of the game's
 --   Pages.lua        the other tabs: dashboard, deals, my bags, sales, prices, settings
 --   Browse.lua       the Browse tab: search the auction house with filters and buy by hand
+--   Alerts.lua       a popup when an auction sells
+--   BagMarks.lua     AH / V / DE letters on the items in the bags
 --   Switch.lua       takes over from CraftAdvisor (its data, its key binding)
 --   Commands.lua     /goblin slash commands
 
@@ -138,12 +140,16 @@ local DEFAULTS = {
     vendorMinProfit = 50,    -- a below-vendor deal must make at least this much (50c; a merchant always pays)
     snipePct = 70,           -- snipe: buy at or below this % of the market value
     gapPct = 20,             -- gap deal: the next price up is at least this % above the average paid ...
+    gapProfit = 500,         -- ... it must make at least this much (5s; set on the Gap flips tab) ...
     gapDay = 50,             -- ... for at most this % of a day of region sales
     maxBuyUnit = 0,          -- never buy a unit above this price (0 = no limit)
     maxDeals = 100,          -- deals queued from one scan (best profit per gold first, while the budget lasts)
     budgetPct = 90,          -- spend at most this % of your gold per AH visit (the rest: deposits, repairs) ...
     budget = 0,              -- ... or this fixed amount when above 0
     autoPlan = false,        -- every market scan also plans the bags, not only the deals
+    saleAlert = true,        -- a popup when an auction sells (Alerts.lua) ...
+    saleSound = true,        -- ... and a coin sound
+    bagMarks = true,         -- AH / V / DE on the items in the bags (BagMarks.lua)
     postDuration = 3,        -- longest posting time: 1 = 2 h, 2 = 8 h, 3 = 24 h (8 h when 24 h costs a big deposit, Trade.lua)
 }
 

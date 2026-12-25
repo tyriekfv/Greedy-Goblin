@@ -7,7 +7,7 @@ local function check(name, cond, info)
     else failed = failed + 1; io.write("  FAIL  ", name, info ~= nil and ("  (" .. tostring(info) .. ")") or "", "\n") end
 end
 local FILES = { "Core.lua", "Inventory.lua", "Prices.lua", "Endings.lua", "Professions.lua", "MarketScan.lua", "LiveScan.lua", "AhLog.lua",
-    "Ledger.lua", "Plan.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Browse.lua", "Switch.lua", "Commands.lua" }
+    "Ledger.lua", "Plan.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Browse.lua", "Alerts.lua", "BagMarks.lua", "Switch.lua", "Commands.lua" }
 C_AddOns = { IsAddOnLoaded = function() return false end, GetAddOnMetadata = function() return "0" end }
 
 M.items[4306] = { name = "Silk Cloth", commodity = true }

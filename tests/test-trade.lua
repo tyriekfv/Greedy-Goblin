@@ -604,6 +604,12 @@ check("a quote that eats the gap is refused", M.Printed("too close to 1600"), ns
 M.Run(5); q.steps = {}
 local list = {}; for i = 1, 30 do list[i] = { i * 100, 1 } end
 check("a scan can keep 20 prices", select(2, ns.PriceStats(list, 20).ladder:gsub(":", "")) == 20 and select(2, ns.PriceStats(list).ladder:gsub(":", "")) == 8)
+Gap("1000:30,1100:10,1600:100,1700:300")
+local made = q.steps[1].profit
+ns.SetGapProfit(made + 1)
+check("least profit raised: hidden and out of the queue", #q.steps == 0 and #ns.FoundDeals() == 0 and #ns.found == 1, #q.steps)
+Gap("1000:30,1100:10,1600:100,1700:300"); check("a new scan doesn't queue it, but remembers it", #q.steps == 0 and #ns.found == 1)
+ns.SetGapProfit(500); check("lowered: shown again without a scan, not queued by itself", #ns.FoundDeals() == 1 and #q.steps == 0)
 gapScan.items, q.steps = gapItems, {}
 end
 

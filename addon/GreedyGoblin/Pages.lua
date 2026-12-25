@@ -140,7 +140,7 @@ local function CreateHome(w)
             or steps > 0 and string.format("%s%d step(s) in the trade queue.", ns.planMsg and ns.planMsg .. "\n" or "", steps)
             or ns.planMsg or (ns.ahOpen and "Press Make a plan to start." or "Go to the auction house, then press Make a plan."))
         local count = {}
-        for _, d in ipairs(ns.found or {}) do count[d.src] = (count[d.src] or 0) + 1 end
+        for _, d in ipairs(ns.FoundDeals()) do count[d.src] = (count[d.src] or 0) + 1 end
         for _, k in ipairs(KINDS) do p.kinds[k[1]].label:SetText(string.format("%s: %s", k[2], ns.found and tostring(count[k[1]] or 0) or "-")) end
         p.list.data = DayRows(12)
         p.list.Draw()
@@ -158,6 +158,14 @@ local ABOUT = {
     de = { "Gear that costs less than the dust and shards it disenchants into.", "Worth" },
     vendor = { "Listed for less than a merchant pays. Sure profit, usually small.", "Merchant pays" },
 }
+-- the amounts - and + go through: small steps for small ones
+local GAP_LEAST = { 500, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10000, 15000, 20000, 30000, 40000, 50000, 75000, 100000, 200000, 500000 }
+local function NextLeast(now, up)
+    local new = now
+    if up then for _, v in ipairs(GAP_LEAST) do if v > now then return v end end
+    else for _, v in ipairs(GAP_LEAST) do if v < now then new = v end end end
+    return new
+end
 local function CreateDeals(kind)
     return function(w)
         local p = Page(w)
@@ -182,10 +190,31 @@ local function CreateDeals(kind)
                 "Puts this deal into the trade queue, or takes it out again. The live price is checked before you buy.", false, "Trade queue")
             r.add:SetPoint("RIGHT", -8, 0)
         end
-        p.list.head:SetPoint("TOPLEFT", 0, -50)
+        p.list.head:SetPoint("TOPLEFT", 0, kind == "gap" and -78 or -50)
+        if kind == "gap" then
+            local t = Text(p, "GameFontHighlightSmall", 130)
+            t:SetPoint("TOPLEFT", 4, -47)
+            t:SetText("Least profit per flip:")
+            local function Change(up) ns.SetGapProfit(NextLeast(tonumber(Settings().gapProfit) or 500, up)); p.list.offset = 0; p.Refresh() end
+            local tip = "Flips that make less are hidden and never queued. Lower it to see more of the last scan; Add puts one into the queue."
+            p.less = FlatButton(p, "-", 24, 20, function() Change(false) end, tip)
+            p.less:SetPoint("TOPLEFT", 138, -43)
+            p.least = Text(p, "GameFontHighlight", 90, "CENTER")
+            p.least:SetPoint("LEFT", p.less, "RIGHT", 4, 0)
+            p.more = FlatButton(p, "+", 24, 20, function() Change(true) end, tip)
+            p.more:SetPoint("LEFT", p.least, "RIGHT", 4, 0)
+            p.hidden = Text(p, "GameFontDisableSmall", 300)
+            p.hidden:SetPoint("LEFT", p.more, "RIGHT", 12, 0)
+        end
         function p.Refresh()
+            if kind == "gap" then
+                local least, n = tonumber(Settings().gapProfit) or 500, 0
+                for _, d in ipairs(ns.found or {}) do if d.src == "gap" and d.profit < least then n = n + 1 end end
+                p.least:SetText(Money(least))
+                p.hidden:SetText(n > 0 and n .. " smaller hidden" or "")
+            end
             local rows, cost, profit = {}, 0, 0
-            for _, d in ipairs(ns.found or {}) do
+            for _, d in ipairs(ns.FoundDeals()) do
                 if d.src == kind then table.insert(rows, d); cost, profit = cost + d.cost, profit + d.profit end
             end
             p.sum:SetText(ns.found and string.format("Market scan %s: %d found, all of them cost %s for about %s profit.", ns.AgoText(ns.foundAt), #rows, Money(cost), Money(profit)) or "")
@@ -326,7 +355,7 @@ end
 local function Pct(v) return v .. "%" end
 local NUMBERS = {
     { "budgetPct", "Gold deals may use per visit", 10, 10, 100, Pct },
-    { "minProfit", "Least profit of a deal", 100, 100, 100000, Money },
+    { "minProfit", "Least profit of a deal (gap flips: on their tab)", 100, 100, 100000, Money },
     { "minRoi", "Least profit compared to the cost", 5, 5, 100, Pct },
     { "minPerPress", "Least profit per button press", 50, 0, 5000, Money },
     { "snipePct", "Snipes: at or below this part of market value", 5, 20, 90, Pct },
@@ -339,6 +368,9 @@ local SWITCHES = {
     { "openFirst", "Open Greedy Goblin first at the auction house" },
     { "autoPlan", "Every market scan also plans my bags" },
     { "trackSellers", "Save seller names in market scans (bigger file)" },
+    { "saleAlert", "Popup when an auction sells" },
+    { "saleSound", "Coin sound when an auction sells" },
+    { "bagMarks", "AH / V / DE letters on items in the bags" },
 }
 local function CreateSettings(w)
     local p = Page(w)
@@ -365,14 +397,14 @@ local function CreateSettings(w)
     end
     local y = -#NUMBERS * 26 - 10
     for i, s in ipairs(SWITCHES) do
-        local b = FlatButton(p, "", 50, 20, function() Settings()[s[1]] = not Settings()[s[1]]; p.Refresh() end)
-        b:SetPoint("TOPLEFT", 4, y - (i - 1) * 26)
-        local t = Text(p, "GameFontHighlightSmall", 420)
+        local b = FlatButton(p, "", 50, 20, function() Settings()[s[1]] = not Settings()[s[1]]; if ns.RepaintBags then ns.RepaintBags() end; p.Refresh() end)
+        b:SetPoint("TOPLEFT", 4 + (i - 1) % 2 * 420, y - math.floor((i - 1) / 2) * 26)
+        local t = Text(p, "GameFontHighlightSmall", 340)
         t:SetPoint("LEFT", b, "RIGHT", 8, 0)
         t:SetText(s[2])
         p.switches[s[1]] = b
     end
-    y = y - #SWITCHES * 26 - 10
+    y = y - math.ceil(#SWITCHES / 2) * 26 - 10
     p.prof = FlatButton(p, "Scan professions", 140, 24, function() ns.UpdateAll() end, "Opens each profession window for a moment and reads your recipes.")
     p.prof:SetPoint("TOPLEFT", 4, y)
     p.live = FlatButton(p, "Refresh my items", 140, 24, function() ns.RefreshMyItems() end, "At the auction house: live prices of your auctions, products and reagents, about 2 s each.")
@@ -405,7 +437,7 @@ ns.AddPage("settings", "Settings", CreateSettings)
 -- the number of steps and deals next to the tab names
 function ns.TabCounts(tabs)
     local count = { queue = #ns.TradeQueue().steps }
-    for _, d in ipairs(ns.found or {}) do count[d.src] = (count[d.src] or 0) + 1 end
+    for _, d in ipairs(ns.FoundDeals()) do count[d.src] = (count[d.src] or 0) + 1 end
     for key, b in pairs(tabs) do b.label:SetText(b.text .. ((count[key] or 0) > 0 and "  " .. GREY .. count[key] .. "|r" or "")) end
 end
 

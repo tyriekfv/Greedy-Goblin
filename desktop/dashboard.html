@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Greedy Goblin</title>
+<style>
+:root {
+  color-scheme: dark;
+  --page: #111211; --surface: #191919; --line: #2d2e2d; --hover: #232423;
+  --ink: #efefef; --ink2: #9c9c9c; --s1: #338ced; --s2: #e76624; --brand: #5fd38d; --good: #5fd38d; --bad: #ff8a65;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+header { background: var(--surface); border-bottom: 1px solid var(--line); }
+.in { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+header .in { display: flex; align-items: center; gap: 28px; flex-wrap: wrap; }
+h1 { font-size: 17px; margin: 14px 0; color: var(--brand); }
+nav { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
+nav button { border: 0; background: none; color: var(--ink2); font: inherit; padding: 15px 12px 13px; border-bottom: 2px solid transparent; cursor: pointer; }
+nav button:hover { color: var(--ink); }
+nav button[aria-selected=true] { color: var(--ink); border-color: var(--brand); font-weight: 600; }
+#fresh { color: var(--ink2); font-size: 12px; }
+main.in { padding-top: 24px; padding-bottom: 48px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; min-width: 0; }
+.tile .label { color: var(--ink2); }
+.tile .value { font-size: 26px; font-weight: 600; margin: 2px 0; }
+.note { color: var(--ink2); font-size: 12.5px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+@media (max-width: 860px) { .two { grid-template-columns: 1fr; } }
+h2 { font-size: 15px; margin: 0 0 2px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 500; color: var(--ink2); font-size: 12.5px; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 7px 10px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+tbody tr:hover { background: var(--hover); }
+.r { text-align: right; white-space: nowrap; }
+.good { color: var(--good); } .bad { color: var(--bad); } .dim { color: var(--ink2); }
+.scroll { overflow-x: auto; margin: 8px -10px 0; }
+.bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.bar button, input { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; }
+.bar button { cursor: pointer; } .bar button:hover { background: var(--hover); }
+.bar button[aria-pressed=true] { border-color: var(--brand); font-weight: 600; }
+.bar .end { margin-left: auto; }
+input { width: 320px; max-width: 100%; }
+:focus-visible { outline: 2px solid var(--s1); outline-offset: 1px; }
+.empty { color: var(--ink2); padding: 28px 0; text-align: center; }
+.legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--ink2); margin-top: 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+svg { display: block; width: 100%; height: auto; margin-top: 6px; }
+svg text { fill: var(--ink2); font-size: 11px; }
+svg .hit { fill: transparent; } svg .hit:focus { outline: none; }
+svg g.day:hover .hit, svg g.day:focus-within .hit { fill: var(--ink); fill-opacity: .06; }
+#tip { position: fixed; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 11px; box-shadow: 0 4px 14px rgb(0 0 0 / .22); font-size: 12.5px; display: none; z-index: 5; }
+#tip b { display: inline-block; margin-right: 6px; } #tip .k { display: inline-block; width: 12px; height: 2px; vertical-align: middle; margin-right: 7px; }
+details { margin-top: 8px; } summary { cursor: pointer; color: var(--ink2); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<header><div class="in"><h1>Greedy Goblin</h1><nav role="tablist" id="nav"></nav><span id="fresh"></span></div></header>
+<main class="in" id="main"><p class="empty">Reading your data...</p></main>
+<div id="tip" role="status"></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+// every text goes in as text, never as HTML
+function el(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) if (k === "class") e.className = v; else if (k.startsWith("on")) e[k] = v; else if (v !== undefined) e.setAttribute(k, v);
+  for (const c of kids.flat()) if (c !== null && c !== undefined) e.append(c);
+  return e;
+}
+function svg(tag, props, ...kids) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(props || {})) if (k.startsWith("on")) e[k] = v; else e.setAttribute(k, v);
+  e.append(...kids);
+  return e;
+}
+function money(c) {
+  if (c === null || c === undefined) return "";
+  const n = Math.round(Math.abs(c)), g = Math.floor(n / 1e4), s = Math.floor(n / 100) % 100, k = n % 100, out = [];
+  if (g) out.push(g.toLocaleString("en-US") + "g");
+  if (s) out.push(s + "s");
+  if (k && g < 10 || !out.length) out.push(k + "c");
+  return (c < 0 && n ? "-" : "") + out.join(" ");
+}
+const signed = c => el("span", { class: c < 0 ? "bad" : "good" }, (c >= 0 ? "+" : "") + money(c));
+const count = n => (n ?? 0).toLocaleString("en-US");
+function ago(t) {
+  if (!t) return "never";
+  const m = Math.max(0, Date.now() / 1000 - t) / 60;
+  return m < 1.5 ? "just now" : m < 90 ? Math.round(m) + " min ago" : m < 2880 ? Math.round(m / 60) + " hours ago" : Math.round(m / 1440) + " days ago";
+}
+function table(cols, rows, empty) {
+  if (!rows.length) return el("p", { class: "empty" }, empty);
+  return el("div", { class: "scroll" }, el("table", {},
+    el("thead", {}, el("tr", {}, cols.map(c => el("th", { class: c[2] ? "" : "r", scope: "col" }, c[0])))),
+    el("tbody", {}, rows.map(r => el("tr", {}, cols.map(c => el("td", { class: c[2] ? "" : "r" }, c[1](r))))))));
+}
+const day = d => new Date(d + "T12:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+
+// ---- charts ----
+function tip(e, title, rows) {
+  const t = $("tip");
+  t.replaceChildren(el("div", { class: "dim" }, title), ...rows.map(([color, value, name]) => {
+    const k = el("span", { class: "k" }); k.style.background = color;
+    return el("div", {}, k, el("b", {}, value), el("span", { class: "dim" }, name));
+  }));
+  t.style.display = "block";
+  const at = e.clientX !== undefined ? { x: e.clientX, y: e.clientY } : (r => ({ x: r.x + r.width / 2, y: r.y + 30 }))(e.target.getBoundingClientRect());
+  t.style.left = Math.min(at.x + 14, innerWidth - t.offsetWidth - 8) + "px";
+  t.style.top = Math.max(8, at.y - t.offsetHeight - 10) + "px";
+}
+const noTip = () => { $("tip").style.display = "none"; };
+function scale(max) {   // round steps in gold
+  const g = Math.max(max / 1e4, 0.04), p = 10 ** Math.floor(Math.log10(g / 4)), step = [1, 2, 5, 10].map(x => x * p).find(x => x * 4 >= g);
+  return { top: step * 4 * 1e4, ticks: [0, 1, 2, 3, 4].map(i => i * step * 1e4) };
+}
+const W = 540, H = 200, L = 46, R = 8, T = 10, B = 24;
+function frame(days, max, label) {
+  const s = scale(max), y = v => T + (H - T - B) * (1 - v / s.top), band = (W - L - R) / days.length;
+  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "group", "aria-label": label });
+  for (const t of s.ticks) {
+    g.append(svg("line", { x1: L, x2: W - R, y1: y(t), y2: y(t), stroke: "var(--line)" }), svg("text", { x: L - 7, y: y(t) + 4, "text-anchor": "end" }, t ? money(t) : "0"));
+  }
+  days.forEach((d, i) => { if ((days.length - 1 - i) % 3 === 0) g.append(svg("text", { x: L + band * (i + .5), y: H - 6, "text-anchor": "middle" }, new Date(d.date + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric" }))); });
+  return { g, y, band };
+}
+function hit(days, i, band, rows) {
+  const show = e => tip(e, day(days[i].date), rows);
+  return svg("rect", { class: "hit", x: L + band * i, y: T, width: band, height: H - T - B, tabindex: 0, "aria-label": day(days[i].date) + ": " + rows.map(r => r[1] + " " + r[2]).join(", "), onpointermove: show, onfocus: show, onpointerleave: noTip, onblur: noTip });
+}
+function bars(days) {
+  const { g, y, band } = frame(days, Math.max(...days.map(d => Math.max(d.sold, d.spent))), "Sold and spent per day");
+  const w = Math.min(12, band / 2 - 3);
+  const bar = (x, v, c) => {
+    const h = y(0) - y(v), r = Math.min(4, h, w / 2);
+    return svg("path", { d: `M${x} ${y(0)}V${y(v) + r}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}V${y(0)}z`, fill: c });
+  };
+  days.forEach((d, i) => {
+    const mid = L + band * (i + .5), one = svg("g", { class: "day" });
+    if (d.sold > 0) one.append(bar(mid - w - 1, d.sold, "var(--s1)"));
+    if (d.spent > 0) one.append(bar(mid + 1, d.spent, "var(--s2)"));
+    one.append(hit(days, i, band, [["var(--s1)", money(d.sold), "sold"], ["var(--s2)", money(d.spent), "spent"]]));
+    g.append(one);
+  });
+  return g;
+}
+function line(days) {
+  const known = days.filter(d => d.gold !== null);
+  const { g, y, band } = frame(days, Math.max(...known.map(d => d.gold), 0), "Gold at the end of each day");
+  const x = i => L + band * (i + .5), pts = days.map((d, i) => d.gold === null ? null : [x(i), y(d.gold)]).filter(Boolean);
+  if (pts.length) {
+    const path = "M" + pts.map(p => p.join(" ")).join("L"), last = pts.at(-1);
+    g.append(svg("path", { d: `${path}V${y(0)}H${pts[0][0]}z`, fill: "var(--s1)", "fill-opacity": .1 }),
+      svg("path", { d: path, fill: "none", stroke: "var(--s1)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }),
+      svg("circle", { cx: last[0], cy: last[1], r: 4.5, fill: "var(--s1)", stroke: "var(--surface)", "stroke-width": 2 }));
+  }
+  days.forEach((d, i) => { if (d.gold !== null) g.append(svg("g", { class: "day" }, hit(days, i, band, [["var(--s1)", money(d.gold), "on all characters"]]))); });
+  return g;
+}
+
+// ---- pages ----
+const KIND = { snipe: "Snipe", gap: "Gap flip", ending: "Good ending", de: "Disenchant", vendor: "To merchant", clear: "Buy out", plan: "Plan" };
+let D = null, version = -1, page = location.hash.slice(1), range = 7, asked = 0;
+const tile = (label, value, note) => el("div", { class: "card tile" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value), el("div", { class: "note" }, note));
+const PAGES = {
+  overview: ["Overview", () => {
+    const c = D.cards, week = D.sales.find(s => s.days === 7), open = D.deals.filter(d => !d.done);
+    return [
+      el("div", { class: "tiles" },
+        tile("Your gold", money(c.gold), D.characters.filter(x => x.gold > 0).map(x => `${x.name} ${money(x.gold)}`).join(" · ") || "no character seen yet"),
+        tile("Listed for sale", money(c.listed), `${count(D.auctions.reduce((n, a) => n + a.qty, 0))} items, before the 5% cut`),
+        tile("Flip profit, 7 days", signed(week.profit), week.unknown > 0 ? `plus ${money(week.unknown)} from things with no known cost` : "on what sold, after the cut"),
+        tile("Deals not bought yet", count(open.length), open.length ? `about ${money(open.reduce((n, d) => n + d.profit, 0))} profit, scan ${ago(D.scan)}` : `scan ${ago(D.scan)}`)),
+      el("div", { class: "two" },
+        el("section", { class: "card" }, el("h2", {}, "Sold and spent per day"), el("div", { class: "note" }, "Sales after the cut, against purchases and deposits at the auction house"),
+          bars(D.days), el("div", { class: "legend" }, ...[["var(--s1)", "Sold"], ["var(--s2)", "Spent"]].map(([c, n]) => { const i = el("i"); i.style.background = c; return el("span", {}, i, n); }))),
+        el("section", { class: "card" }, el("h2", {}, "Gold over time"), el("div", { class: "note" }, "All characters together, at the end of each day. Gold tied up in auctions is not in it"), line(D.days))),
+      el("details", {}, el("summary", {}, "Both charts as a table"), el("div", { class: "card" }, table([["Day", d => day(d.date), 1], ["Sold", d => money(d.sold)], ["Spent", d => money(d.spent)], ["Gold", d => money(d.gold)]], [...D.days].reverse(), ""))),
+      el("div", { class: "two" },
+        el("section", { class: "card" }, el("h2", {}, "Last sales"), table([["Item", s => s.qty > 1 ? `${s.name} x${count(s.qty)}` : s.name, 1], ["Got", s => money(s.got)], ["When", s => ago(s.t)]], D.lastSales, "No sales yet. They are read when you open a mailbox.")),
+        el("section", { class: "card" }, el("h2", {}, "Characters"), table([["Name", x => x.name, 1], ["Level", x => x.level || ""], ["Gold", x => money(x.gold)], ["Last seen", x => ago(x.seen)]], D.characters, "No character seen yet.")))
+    ];
+  }],
+  deals: ["Deals", () => [el("section", { class: "card" }, el("h2", {}, "Deals from the last scan"),
+      el("div", { class: "note" }, `Scanned ${ago(D.scan)}. Prices move: the addon checks the live price before each buy.`),
+      table([["Item", d => d.name, 1], ["Kind", d => KIND[d.kind] || d.kind, 1], ["Quantity", d => count(d.qty)], ["Buy up to", d => money(d.max)], ["Cost", d => money(d.cost)], ["Sells for", d => money(d.value)], ["Profit", d => signed(d.profit)], ["", d => d.done ? el("span", { class: "dim" }, "bought") : "", 1]], D.deals, "No deals. Press Make a plan in the addon to scan.")),
+    el("section", { class: "card" }, el("h2", {}, "Left in the trade queue"),
+      table([["Item", s => s.name, 1], ["Step", s => s.action === "buy" ? "Buy" : s.action === "post" ? "Post" : s.action === "cancel" ? "Cancel" : s.action, 1], ["Quantity", s => count(s.qty)], ["Price each", s => money(s.price)], ["Why", s => s.why, 1]], D.queue, "The queue is empty."))]],
+  auctions: ["My auctions", () => {
+    const guess = D.auctions.some(a => a.guess);
+    return [el("section", { class: "card" }, el("h2", {}, `${money(D.cards.listed)} listed`),
+      el("div", { class: "note" }, `As of ${ago(D.auctionsAt)}.` + (guess ? " Prices are those of your last post of each item, until the addon's new version has seen your auctions." : "")),
+      table([["Item", a => a.name, 1], ["Character", a => a.char, 1], ["Quantity", a => count(a.qty)], ["Your price", a => money(a.unit)], ["Market value", a => money(a.market)], ["Sold per day", a => a.soldDay ? count(Math.round(a.soldDay * 10) / 10) : ""], ["In all", a => a.unit ? money(a.unit * a.qty) : ""]], D.auctions, "Nothing listed. Open the auction house once so the addon sees your auctions."))];
+  }],
+  sales: ["Sales", () => {
+    const s = D.sales.find(x => x.days === range);
+    return [el("div", { class: "bar" }, [[1, "24 hours"], [7, "7 days"], [30, "30 days"], [0, "All"]].map(([d, n]) => el("button", { "aria-pressed": d === range, onclick: () => { range = d; draw(); } }, n)),
+        el("span", { class: "end" }, "Profit on what sold: ", signed(s.profit), s.unknown > 0 ? el("span", { class: "dim" }, `  (sold with no known cost: ${money(s.unknown)})`) : null)),
+      el("section", { class: "card" }, table([["Item", r => r.name, 1], ["Bought", r => r.bought ? count(r.bought) : ""], ["Paid each", r => r.bought ? money(r.cost / r.bought) : ""], ["Sold", r => r.sold ? count(r.sold) : ""], ["Got each", r => r.sold ? money(r.got / r.sold) : ""], ["Got in all", r => r.sold ? money(r.got) : ""], ["Profit", r => r.profit === null ? "" : signed(r.profit)]], s.rows, "No sales or purchases in this time."))];
+  }],
+  prices: ["Prices", () => {
+    const out = el("section", { class: "card" }), box = el("input", { type: "search", placeholder: "Item name", "aria-label": "Item name", oninput: look });
+    async function look() {
+      const q = box.value.trim(), mine = ++asked;
+      sessionStorage.setItem("q", q);
+      const r = q.length < 2 ? { total: 0, rows: [] } : await (await fetch("/api/prices?q=" + encodeURIComponent(q))).json();
+      if (mine !== asked) return;
+      out.replaceChildren(table([["Item", p => p.name, 1], ["Cheapest now", p => money(p.now)], ["Market value", p => money(p.market)], ["Really sells for", p => money(p.region)], ["Sells", p => p.saleRate !== null ? Math.round(p.saleRate * 100) + "%" : ""], ["Sold per day", p => p.soldDay ? count(Math.round(p.soldDay * 10) / 10) : ""], ["Listed", p => count(p.listed)]], r.rows, q.length < 2 ? "Type at least 2 letters." : "Nothing found. Only items whose name the addon has already seen are here."),
+        r.total > r.rows.length ? el("p", { class: "note" }, `The first ${r.rows.length} of ${count(r.total)}.`) : "");
+    }
+    box.value = sessionStorage.getItem("q") || "";
+    look();
+    return [el("div", { class: "bar" }, box, el("span", { class: "note" }, `Cheapest and listed: your scan ${ago(D.scan)}`)), out];
+  }]
+};
+function draw() {
+  if (!PAGES[page]) page = "overview";
+  noTip();
+  $("nav").replaceChildren(...Object.entries(PAGES).map(([k, p]) => el("button", { role: "tab", "aria-selected": k === page, onclick: () => { location.hash = k; } }, p[0])));
+  if (!D) return;
+  $("fresh").textContent = `Saved ${ago(D.saved)}`;
+  $("fresh").title = "The game saves when you type /reload or log out. Addon " + D.addon;
+  const parts = PAGES[page][1]();
+  parts.slice(1).forEach(p => { if (p.classList.contains("card") && parts[0].classList.contains("card")) p.style.marginTop = "12px"; });
+  const typing = document.activeElement?.type === "search";
+  $("main").replaceChildren(...parts);
+  if (typing) { const b = document.querySelector("input"); if (b) { b.focus(); b.setSelectionRange(b.value.length, b.value.length); } }
+}
+async function check() {
+  try {
+    if ((await (await fetch("/api/version")).json()).version !== version) {
+      const a = await (await fetch("/api/data")).json();
+      version = a.version; D = a.data;
+      if (D) draw(); else $("main").replaceChildren(el("p", { class: "empty" }, a.problem || "Reading your data..."));
+    } else if (D) $("fresh").textContent = `Saved ${ago(D.saved)}`;
+  } catch { version = -1; $("fresh").textContent = "The app is not running"; }
+}
+addEventListener("hashchange", () => { page = location.hash.slice(1); draw(); });
+draw(); check(); setInterval(check, 3000);
+</script>
+</body>
+</html>

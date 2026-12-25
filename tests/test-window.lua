@@ -8,7 +8,7 @@ local function check(name, cond, info)
     else failed = failed + 1; io.write("  FAIL  ", name, info ~= nil and ("  (" .. tostring(info) .. ")") or "", "\n") end
 end
 local FILES = { "Core.lua", "Inventory.lua", "Prices.lua", "Endings.lua", "Professions.lua", "MarketScan.lua", "LiveScan.lua", "AhLog.lua",
-    "Ledger.lua", "Plan.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Browse.lua", "Switch.lua", "Commands.lua" }
+    "Ledger.lua", "Plan.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Browse.lua", "Alerts.lua", "BagMarks.lua", "Switch.lua", "Commands.lua" }
 local DIR = "addon/GreedyGoblin"
 
 M.items[2589] = { name = "Linen Cloth", sell = 13, commodity = true }
@@ -129,6 +129,10 @@ win.tabs.prices:Click()
 win.pages.prices.box:SetText("wri"); win.pages.prices.Refresh()
 check("prices: found by part of the name", win.pages.prices.list.data[1] and win.pages.prices.list.data[1].id == 7010 and #win.pages.prices.list.data == 1)
 win.tabs.settings:Click()
+ns.SelectAHPage("gap")
+win.pages.gap.more:Click(); check("gap flips: + raises the least profit", ns.Settings().gapProfit == 1000 and win.pages.gap.least:GetText() == ns.Money(1000))
+win.pages.gap.less:Click(); win.pages.gap.less:Click(); check("gap flips: - lowers it, to 5s at most", ns.Settings().gapProfit == 500)
+ns.SelectAHPage("settings")
 win.pages.settings.nums.gapPct.plus:Click()
 check("settings: + changes the value", ns.Settings().gapPct == 25)
 for _ = 1, 30 do win.pages.settings.nums.gapPct.minus:Click() end

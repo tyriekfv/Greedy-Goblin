@@ -124,7 +124,7 @@ ns.On("PLAYER_LOGIN", function() pcall(HookActions) end)
 ns.On("OWNED_AUCTIONS_UPDATED", function() pcall(ReadOwned) end)
 ns.On("AUCTION_HOUSE_AUCTION_CREATED", function(_, auctionID)
     -- auctionID of our newest post: attach it to the oldest post still waiting for one
-    for _, p in ipairs(lastPosts) do if not p.auction then p.auction = auctionID; p.ok = true; break end end
+    for _, p in ipairs(lastPosts) do if not p.auction then p.auction = auctionID; p.ok = true; if auctionID then pcall(ns.NoteListed, p) end; break end end
 end)
 ns.On("AUCTION_CANCELED", function(_, auctionID)
     local e = auctionID and pendingCancel[auctionID]

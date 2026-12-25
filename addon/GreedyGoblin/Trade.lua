@@ -423,6 +423,7 @@ end
 -- market). tiers = { { price, qty }, ... } cheapest first. The whole cheap chunk must fit in half a day of region sales
 -- (gapDay, with what is held) and in the purse; the price after it needs 5 units (a wall, not a stray listing) and must
 -- be gapPct % above the average paid. Profit is counted at what buyers really pay when that is lower.
+-- any: whatever the least profit of the settings (the tab shows more of them when it is lowered, without a new scan).
 -- Returns { qty, cost, max, value (the price to post at), profit } of the most profitable chunk, or nil
 ---------------------------------------------------------------------------
 local GAP_WALL, GAP_KEEP = 5, 3 * 86400
@@ -436,14 +437,15 @@ local function Wall(tiers, from, least)
         end
     end
 end
-local function GapIn(id, tiers, market, purse)
+local function GapLeast() return tonumber(Settings().gapProfit) or 500 end
+local function GapIn(id, tiers, market, purse, any)
     if not market or not Stackable(id) then return end
     local sells, perDay = SellsWell(id)
     if not sells then return end
     local st = Settings()
     local real, room = ns.ResaleValue(id, market), math.floor(perDay * (tonumber(st.gapDay) or 50) / 100) - Holding(id)
     local maxUnit, _, clicks = tonumber(st.maxBuyUnit) or 0, WorthClicks(id, "gap")
-    local least, roi = math.max(tonumber(st.minProfit) or 500, clicks), (tonumber(st.minRoi) or 15) / 100
+    local least, roi = math.max(any and 0 or GapLeast(), clicks), (tonumber(st.minRoi) or 15) / 100
     local best, qty, cost = nil, 0, 0
     for i, t in ipairs(tiers) do
         local p = t[1]
@@ -925,7 +927,7 @@ function ns.FindDeals(quiet)
     local minRoi = (tonumber(st.minRoi) or 15) / 100
     local snipePct, maxUnit = (tonumber(st.snipePct) or 70) / 100, tonumber(st.maxBuyUnit) or 0
     local canDE = CanDisenchant()
-    local deals, purse = {}, BudgetLeft()
+    local deals, small, purse = {}, {}, BudgetLeft()
     for id, it in pairs(scan.items) do
         local name, _, quality, _, _, _, _, _, _, _, sellPrice, classID = GetItemInfo(id)
         if name then
@@ -968,15 +970,16 @@ function ns.FindDeals(quiet)
                     if a.qty > 0 and enough and (not best or a.profit > best.profit) then best = a end
                 end
             end
-            local g = GapIn(id, Ladder(it.ladder), value, purse)
-            if g and (not best or g.profit > best.profit) then best = g; g.use = "gap" end
+            local g = GapIn(id, Ladder(it.ladder), value, purse, true)
+            local little = g and g.profit < GapLeast()   -- only for the tab, never queued by itself
+            if g and not (little and best) and (not best or g.profit > best.profit) then best = g; g.use = "gap" end
             if best then
                 local use = best.use
                 local why = use == "vendor" and ("merchant pays " .. Money(sellPrice))
                     or use == "de" and ("disenchants to about " .. Money(de))
                     or use == "gap" and ("next price up " .. Money(best.value))
                     or ("market " .. Money(value))
-                table.insert(deals, { a = "buy", id = id, qty = best.qty, max = best.max, src = use, use = (use == "snipe" or use == "gap") and "resell" or use,
+                table.insert(best == g and little and small or deals, { a = "buy", id = id, qty = best.qty, max = best.max, src = use, use = (use == "snipe" or use == "gap") and "resell" or use,
                     value = best.value or value, profit = best.profit, cost = best.cost, why = why .. ", profit about " .. Money(best.profit) })
             end
         end
@@ -987,8 +990,11 @@ function ns.FindDeals(quiet)
     CheckPlanBuys(scan)
     -- every deal found, for the deal tabs (Pages.lua): copies, the queue changes its own steps
     ns.found, ns.foundAt = {}, scan.time
-    for _, d in ipairs(deals) do local c = {}; for k, v in pairs(d) do c[k] = v end; table.insert(ns.found, c) end
+    for _, l in ipairs({ deals, small }) do
+        for _, d in ipairs(l) do local c = {}; for k, v in pairs(d) do c[k] = v end; table.insert(ns.found, c) end
+    end
     table.sort(ns.found, function(x, y) return x.profit > y.profit end)
+    for _, d in ipairs(ns.found) do d.name = d.name or GetItemInfo(d.id) end   -- the desktop app has only what is saved
     GreedyGoblinDB.found = { t = scan.time, list = ns.found }   -- still there after a reload
     local steps = Q().steps
     -- what the plan buys already is not bought a second time
@@ -1023,6 +1029,25 @@ function ns.FindDeals(quiet)
             Money(BudgetLeft() - left), Money(profit), canDE and "" or " (no Disenchant on this character: disenchant deals off)"))
     end
     if T.phase == "idle" then Prepare() end
+end
+
+-- the deals to show: gap flips only from the least profit chosen on their tab
+function ns.FoundDeals()
+    local out = {}
+    for _, d in ipairs(ns.found or {}) do if d.src ~= "gap" or d.profit >= GapLeast() then table.insert(out, d) end end
+    return out
+end
+-- the least profit of gap flips was changed: the ones below it leave the queue (not the one being bought right now)
+function ns.SetGapProfit(copper)
+    Settings().gapProfit = copper
+    local steps, p = Q().steps, T.phase
+    local busy = not (p == "idle" or p == "ready" or p == "search")
+    local gone = false
+    for j = #steps, 1, -1 do
+        local s = steps[j]
+        if s.a == "buy" and s.src == "gap" and (s.profit or 0) < copper and not (busy and j == 1) then table.remove(steps, j); gone = true end
+    end
+    if gone and not busy then Prepare() end
 end
 
 -- a purchase, post or cancel is under way: the queue must not change now (a price check may be started over)

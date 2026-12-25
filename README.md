@@ -8,6 +8,8 @@ An auction house addon for World of Warcraft Forever: finds deals, plans what to
 - **Deals** - snipes, gap flips, good endings, disenchant, to merchant: a tab each
 - **My bags** - what is worth posting, what a merchant pays more for, what you keep
 - **My auctions, Sales, Prices, Settings**
+- **Sale popup** - tells you when an auction sells, with the price after the cut
+- **Letters in your bags** (EllesmereUI Bags) - AH: post it, V: sell it to a merchant, DE: disenchant it
 
 Nothing is automated: every purchase, post and cancel needs its own press. Prices come from TradeSkillMaster (recommended) or Auctionator.
 
@@ -17,10 +19,12 @@ Double-click `install.cmd`, then restart the game completely (a `/reload` does n
 
 If you used CraftAdvisor, Greedy Goblin offers to take over its history and settings the first time you log in.
 
-## Planned
+## Desktop app
 
-A desktop app for this PC: reads the data the game saves and shows deals, sales and profit in a dashboard. The addon works without it.
+Shows your gold, sales, profit, deals, auctions and prices in your browser, without the game. It sits next to the clock and reads the file the game saves at every `/reload` and logout. It only reads, only this PC can open it, and nothing is sent anywhere. The addon works without it.
+
+Double-click `install-app.cmd` (needs the .NET 8 SDK; the app has no other parts to download). It puts a "Greedy Goblin" shortcut on the desktop. Right-click the coin next to the clock for "Start with Windows" and "Exit".
 
 ## Development
 
-`addon/GreedyGoblin` is the addon; `Core.lua` lists what each file does. Tests run in a fake game client: `pip install lupa`, then `python tests/run-tests.py`. Raise `## Version` in the `.toc` with every change.
+`addon/GreedyGoblin` is the addon; `Core.lua` lists what each file does. Tests run in a fake game client: `pip install lupa`, then `python tests/run-tests.py`. Raise `## Version` in the `.toc` with every change. `desktop` is the app: `Report.cs` works out the numbers by the same rules as `Pages.lua`, `dashboard.html` is the page; `python tests/test-desktop.py` checks it after `dotnet build desktop -c Release`.

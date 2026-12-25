@@ -132,6 +132,7 @@ local function FinishMarket(acc, numListings, startedAt, ends)
         pcall(ns.LearnEndings, items)
         ns.marketBusy = false
         if ns.planWanted or ns.Settings().autoPlan then pcall(ns.BuildPlan) elseif ns.FindDeals then pcall(ns.FindDeals, true) end
+        if ns.RepaintBags then pcall(ns.RepaintBags) end
     end)
 end
 
