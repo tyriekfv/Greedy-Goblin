@@ -290,7 +290,7 @@ local function CreateAuctionsPage(w)
 
     local sure   -- the auction whose Cancel was pressed once
     local gone = {}   -- cancelled by us: the server may still list them for a moment
-    p.list = List(p, { { "Item", 270 }, { "Qty", 50, "RIGHT" }, { "Your price", 110, "RIGHT" }, { "Market", 110, "RIGHT" }, { "Really sells for", 110, "RIGHT" }, { "Of market", 70, "RIGHT" } },
+    p.list = List(p, { { "Item", 270 }, { "Qty", 50, "RIGHT" }, { "Your price", 110, "RIGHT" }, { "Market", 110, "RIGHT" }, { "Lowest in scan", 110, "RIGHT" }, { "Of market", 70, "RIGHT" } },
         function(r, a)
             local c = r.cells
             local market
@@ -299,9 +299,9 @@ local function CreateAuctionsPage(w)
             c[2]:SetText(tostring(a.qty))
             c[3]:SetText(a.unit and Money(a.unit) or "bid only")
             c[4]:SetText(market and Money(market) or "?")
-            -- what buyers paid on average in the region: a few joke listings can pull the market value far up
-            local avg = not a.var and ns.HasTSM() and ns.TsmPrice("DBRegionSaleAvg", a.id)
-            c[5]:SetText(avg and Money(avg) or "?")
+            local m = GreedyGoblinDB.market
+            local it = not a.var and m and m.latest and m.latest.items and m.latest.items[a.id]   -- gear with an ending: the scan mixes the endings
+            c[5]:SetText(it and it.min and Money(it.min) or "?")
             local pct = market and market > 0 and a.unit and a.unit / market * 100
             -- orange: above market. Green: at market. Far below it: no colour, that is neither good nor bad by itself
             c[6]:SetText(pct and string.format("%s%.0f%%|r", pct > 105 and "|cffff8a65" or pct >= 90 and "|cff5fd38d" or "|cffffffff", pct) or "")

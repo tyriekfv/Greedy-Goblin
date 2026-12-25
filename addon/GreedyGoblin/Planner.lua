@@ -17,7 +17,7 @@ local function Deposit(sell, market, qty)
     return d * 3 <= market * qty * 0.05 and d * 3 or d
 end
 
--- what posting qty of an item brings: after the cut, at what buyers really pay when that is below the market value, and with
+-- what posting qty of an item brings: after the cut, at the usual realm price when the market value was pulled far up, and with
 -- the deposits of listings that don't sell and are posted again (deposit / sale rate)
 function ns.PostNet(id, qty, sell, market)
     local rate = ns.SalesOf and ns.SalesOf(id)

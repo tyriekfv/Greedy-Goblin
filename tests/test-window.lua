@@ -134,6 +134,10 @@ ns.found, ns.foundAt = { { a = "buy", src = "vendor", id = 987654, name = "Powde
 ns.SelectAHPage("vendor")
 local cells = win.pages.vendor.list.rows[1].cells
 check("to merchant: what the merchant pays, not the market value; the saved name", cells[4]:GetText() == ns.Money(125) and cells[1]:GetText() == "Powder", cells[4]:GetText() .. " " .. cells[1]:GetText())
+ns.found = { { a = "buy", src = "de", id = 987655, name = "Helm", qty = 31, max = 540000, cost = 16229583, value = 713531, profit = 4783904, mats = 52, mat = "Nexus Crystal", sells = 0.45 } }
+ns.SelectAHPage("de")
+cells = win.pages.de.list.rows[1].cells
+check("disenchant: what all of them bring next to what all of them cost, and the crystals", cells[4]:GetText() == ns.Money(16229583 + 4783904) and cells[1]:GetText():find("52 Nexus Crystal"), cells[4]:GetText())
 ns.found, ns.foundAt = before, beforeAt
 ns.SelectAHPage("gap")
 win.pages.gap.more:Click(); check("gap flips: + raises the least profit", ns.Settings().gapProfit == 1000 and win.pages.gap.least:GetText() == ns.Money(1000))

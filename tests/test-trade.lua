@@ -156,15 +156,15 @@ M.listings[4306] = { { 1, 1 }, { 2100, 40 } }
 ns.TradePrepare(); M.Run(5)
 check("a 1c troll listing is bought out, not followed down", q.steps[1].a == "buy" and q.steps[1].max == 1, q.steps[1].a)
 q.steps = { { a = "post", id = 4306, qty = 20, src = "resell" } }
-tsm.DBRegionSaleAvg = { [4306] = 1000 }
-M.listings[4306] = { { 1400, 10 }, { 2100, 40 } }   -- pays at market 20s, loses at the 10s buyers really pay
+tsm.DBHistorical = { [4306] = 1000 }
+M.listings[4306] = { { 1400, 10 }, { 2100, 40 } }   -- pays at market 20s, loses at the usual 10s
 ns.TradePrepare(); M.Run(5)
 check("buyout that only pays at an inflated market: not bought, still posted at market", #q.steps == 1 and ns.trade.text:find("POST 20 x Silk Cloth")
-    and ns.trade.text:find("market 2000") and ns.trade.text:find("buyers really pay"), ns.trade.text)
+    and ns.trade.text:find("market 2000") and ns.trade.text:find("usual realm price"), ns.trade.text)
 M.listings[4306] = { { 500, 10 }, { 2100, 40 } }
 ns.TradePrepare(); M.Run(5)
-check("cheaper than buyers really pay: bought out, to resell at market", q.steps[1].a == "buy" and q.steps[1].max == 500 and q.steps[1].value == 2000, q.steps[1].a)
-tsm.DBRegionSaleAvg = nil
+check("cheaper than the usual realm price: bought out, to resell at market", q.steps[1].a == "buy" and q.steps[1].max == 500 and q.steps[1].value == 2000, q.steps[1].a)
+tsm.DBHistorical = nil
 q.steps = {}; M.bags[0][2] = nil
 
 io.write("the plan can always be completed: its later buys are reserved\n")
@@ -246,10 +246,15 @@ end
 check("cheap ones under a wall still below market: not a snipe", not Silk("900:30,1900:90,2100:5", 125))
 check("the 8 cheapest prices are all below market: the rest counts too", not Silk("900:30,1900:10", 300))
 check("few left below market: sniped", (Silk("900:30,1900:60,2100:5", 95) or {}).qty == 30)
-tsm.DBRegionSaleAvg = { [4306] = 1000 }
+tsm.DBHistorical = { [4306] = 1000 }
 check("market 20s but buyers pay 10s: 9s is not a snipe", not Silk("900:30,2100:200", 230))
 check("... 5s is, with the profit at the price really paid", math.abs(((Silk("500:30,2100:200", 230) or {}).profit or 0) - 30 * 450) < 1)
-tsm.DBRegionSaleAvg = nil
+tsm.DBHistorical = nil
+tsm.DBRegionSaleAvg = { [4306] = 100 }
+check("the region's price never counts, only the realm's", math.abs(((Silk("900:30,2100:200", 230) or {}).profit or 0) - 30 * 1000) < 1)
+tsm.DBRegionSaleAvg, tsm.DBHistorical = nil, { [4306] = 1500 }
+check("market a third over its realm history: still the market", math.abs(((Silk("900:30,2100:200", 230) or {}).profit or 0) - 30 * 1000) < 1)
+tsm.DBHistorical = nil
 check("sales data saved for the plan", ns.SalesOf(4306) == 0.5 and select(2, ns.SalesOf(4306)) == 100)
 
 io.write("deals must be worth their clicks; an old plan is checked against a new scan\n")
@@ -408,9 +413,7 @@ io.write("gear endings\n")
 local function Link(id, name, key) return "|Hitem:" .. id .. "::::::::25:1488::1:1:" .. key .. ":1:28:5237:::::|h[" .. name .. "]|h" end
 M.items[7001] = { name = "Ring Gloves", sell = 300, classID = 4, sub = 3, quality = 2 }    -- mail
 M.items[7002] = { name = "Soft Pants", sell = 300, classID = 4, sub = 2, quality = 2 }     -- leather
-tsm.DBMarket[7001], tsm.DBMarket[7002] = 2500, 2000                                        -- blended values
-tsm.DBRegionSaleAvg = tsm.DBRegionSaleAvg or {}
-tsm.DBRegionSaleAvg[7001], tsm.DBRegionSaleAvg[7002] = 4000, 2000
+tsm.DBMarket[7001], tsm.DBMarket[7002] = 4000, 2000                                        -- blended values
 tsm.DBRegionSaleRate[7001], tsm.DBRegionSaleRate[7002] = 0.5, 0.5
 tsm.DBRegionSoldPerDay[7001], tsm.DBRegionSoldPerDay[7002] = 6, 6
 local BEAR, WHALE, TIGER = "12001", "12002", "12003"
@@ -491,7 +494,7 @@ ns.TradeNext()
 check("gear: every ending is searched, three grouped ones count as three", M.Last()[2] == 741, M.Last()[2])
 ns.TradeClear(); M.Run(5)
 -- as on 2026-12-18: others ask 4.4 times the average sale price
-tsm.DBRegionSaleAvg[7001] = 2000
+tsm.DBMarket[7001] = 2000
 M.bags[3][1] = { 7001, 1, false, bear }
 M.listings[7001] = { { 9000, 3, 751, link = bear } }
 Only({ a = "post", id = 7001, var = BEAR, qty = 1, price = 9000, src = "resell" })
@@ -581,9 +584,9 @@ check("more than half a day of sales (50) is too many", not Gap("1000:51,1600:10
 check("less than 20% up is no gap", not Gap("1400:30,1600:100,1700:300"))
 check("3 units are no wall: the next price counts", (Gap("1000:30,1300:3,1700:300") or {}).value == 1700)
 check("never planned above market", (Gap("1000:30,2500:300") or { value = 2000 }).value == 2000)
-tsm.DBRegionSaleAvg = { [4306] = 1100 }
-check("buyers really pay 11s: no gap to 16s", not Gap("1000:30,1600:100,1700:300"))
-tsm.DBRegionSaleAvg = nil
+tsm.DBHistorical = { [4306] = 1000 }
+check("usual realm price 10s: no gap to 16s", not Gap("1000:30,1600:100,1700:300"))
+tsm.DBHistorical = nil
 local sb2, ss2 = ns.budget, ns.spent
 ns.budget, ns.spent = 25000, 0
 check("a purse of 2g50s buys no part of a 3g chunk", not Gap("1000:30,1600:100,1700:300"))

@@ -152,10 +152,10 @@ end
 -- One tab per kind of deal
 ---------------------------------------------------------------------------
 local ABOUT = {
-    snipe = { "Listed far below what the item sells for. Bought to post again at market.", "Sell for" },
-    gap = { "Buy the whole cheap part of a stackable item, then post at the next price up.", "Sell for" },
-    ending = { "Green gear with a wanted ending (\"of the Bear\"), listed far below others with that ending.", "Sell for" },
-    de = { "Gear that costs less than the dust and shards it disenchants into.", "Worth" },
+    snipe = { "Listed far below what the item sells for. Bought to post again at market.", "Sell each" },
+    gap = { "Buy the whole cheap part of a stackable item, then post at the next price up.", "Sell each" },
+    ending = { "Green gear with a wanted ending (\"of the Bear\"), listed far below others with that ending.", "Sell each" },
+    de = { "Gear that costs less than the dust and shards it disenchants into. \"Back in all\" is what the materials bring, on average, after the AH cut.", "Back in all" },
     vendor = { "Listed for less than a merchant pays. Sure profit, usually small.", "Merchant pays" },
 }
 -- the amounts - and + go through: small steps for small ones
@@ -176,13 +176,15 @@ local function CreateDeals(kind)
         p.sum:SetPoint("TOPLEFT", 4, -22)
         local go = FlatButton(p, "Open the trade queue", 150, 26, function() ns.SelectAHPage("queue") end, nil, true)
         go:SetPoint("TOPRIGHT", 0, -4)
-        p.list = List(p, { { "Item", 215 }, { "Qty", 50, "RIGHT" }, { "Buy up to", 95, "RIGHT" }, { ABOUT[kind][2], 95, "RIGHT" },
-            { "Cost", 100, "RIGHT" }, { "Profit about", 95, "RIGHT" }, { "Sells in", 80, "RIGHT" } }, function(r, d)
+        p.list = List(p, { { "Item", 205 }, { "Qty", 50, "RIGHT" }, { "Each up to", 90, "RIGHT" }, { ABOUT[kind][2], 100, "RIGHT" },
+            { "Cost in all", 100, "RIGHT" }, { "Profit about", 105, "RIGHT" }, { "Sells in", 80, "RIGHT" } }, function(r, d)
             local c = r.cells
             -- after a restart the game may not know the item yet: the name saved with the deal
             local name = d.name and not GetItemInfo(d.id) and d.name .. (d.var and " " .. (ns.EndingName(d.var) or "") or "") or ns.StepName(d)
             c[1]:SetText(name); c[2]:SetText(tostring(d.qty)); c[3]:SetText(Money(d.max))
-            local worth = (kind == "vendor" or kind == "de") and math.floor((d.profit + d.cost) / d.qty + 0.5) or d.value
+            -- disenchanting: the total, next to the total cost. The others: what one brings
+            local worth = kind == "de" and d.profit + d.cost or kind == "vendor" and math.floor((d.profit + d.cost) / d.qty + 0.5) or d.value
+            if d.mats then c[1]:SetText(name .. GREY .. " > " .. d.mats .. " " .. (d.mat or "materials") .. "|r") end
             c[4]:SetText(worth and Money(worth) or "?"); c[5]:SetText(Money(d.cost)); c[6]:SetText(GREEN .. Money(d.profit) .. "|r")
             c[7]:SetText((not d.sells and GREY or d.sells <= 1 and GREEN or d.sells > 3 and RED or "|cffffffff") .. ns.SellText(d.sells) .. "|r")
             local on = ns.QueuedDeal(d) ~= nil

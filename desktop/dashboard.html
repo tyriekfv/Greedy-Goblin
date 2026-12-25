@@ -191,7 +191,7 @@ const PAGES = {
   }],
   deals: ["Deals", () => [el("section", { class: "card" }, el("h2", {}, "Deals from the last scan"),
       el("div", { class: "note" }, `Scanned ${ago(D.scan)}. Prices move: the addon checks the live price before each buy. "Sells in" is a guess from TSM's sales per day.`),
-      table([["Item", d => d.mats ? el("span", {}, d.name, el("span", { class: "dim" }, ` gives about ${d.mats}`)) : d.name, 1], ["Kind", d => KIND[d.kind] || d.kind, 1], ["Quantity", d => count(d.qty)], ["Buy up to", d => money(d.max)], ["Cost", d => money(d.cost)], ["Sells for", d => money(d.value)], ["Profit", d => signed(d.profit)], ["Sells in", d => sells(d.sells)], ["", d => d.done ? el("span", { class: "dim" }, "bought") : "", 1]], D.deals, "No deals. Press Make a plan in the addon to scan.")),
+      table([["Item", d => d.mats ? el("span", {}, d.name, el("span", { class: "dim" }, ` gives about ${d.mats}`)) : d.name, 1], ["Kind", d => KIND[d.kind] || d.kind, 1], ["Quantity", d => count(d.qty)], ["Each up to", d => money(d.max)], ["Sell each", d => d.kind === "de" ? "" : money(d.value)], ["Cost in all", d => money(d.cost)], ["Back in all", d => money(d.cost + d.profit)], ["Profit", d => signed(d.profit)], ["Sells in", d => sells(d.sells)], ["", d => d.done ? el("span", { class: "dim" }, "bought") : "", 1]], D.deals, "No deals. Press Make a plan in the addon to scan.")),
     el("section", { class: "card" }, el("h2", {}, "Left in the trade queue"),
       table([["Item", s => s.name, 1], ["Step", s => s.action === "buy" ? "Buy" : s.action === "post" ? "Post" : s.action === "cancel" ? "Cancel" : s.action, 1], ["Quantity", s => count(s.qty)], ["Price each", s => money(s.price)], ["Why", s => s.why, 1]], D.queue, "The queue is empty."))]],
   alerts: ["Price alerts", () => {
@@ -222,7 +222,7 @@ const PAGES = {
       sessionStorage.setItem("q", q);
       const r = q.length < 2 ? { total: 0, rows: [] } : await (await fetch("/api/prices?q=" + encodeURIComponent(q))).json();
       if (mine !== asked) return;
-      out.replaceChildren(table([["Item", p => p.name, 1], ["Cheapest now", p => money(p.now)], ["Market value", p => money(p.market)], ["Really sells for", p => money(p.region)], ["Sells", p => p.saleRate !== null ? Math.round(p.saleRate * 100) + "%" : ""], ["Sold per day", p => p.soldDay ? count(Math.round(p.soldDay * 10) / 10) : ""], ["Listed", p => count(p.listed)]], r.rows, q.length < 2 ? "Type at least 2 letters." : "Nothing found. Only items whose name the addon has already seen are here."),
+      out.replaceChildren(table([["Item", p => p.name, 1], ["Cheapest now", p => money(p.now)], ["Realm market value", p => money(p.market)], ["Sells", p => p.saleRate !== null ? Math.round(p.saleRate * 100) + "%" : ""], ["Sold per day", p => p.soldDay ? count(Math.round(p.soldDay * 10) / 10) : ""], ["Listed", p => count(p.listed)]], r.rows, q.length < 2 ? "Type at least 2 letters." : "Nothing found. Only items whose name the addon has already seen are here."),
         r.total > r.rows.length ? el("p", { class: "note" }, `The first ${r.rows.length} of ${count(r.total)}.`) : "");
     }
     box.value = sessionStorage.getItem("q") || "";

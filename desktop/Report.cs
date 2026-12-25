@@ -11,7 +11,7 @@ record LastSale(string Name, double Qty, double Got, double T, string Char);
 record Auction(string Char, string Name, double Qty, double? Unit, double? Market, double? SoldDay, bool Guess);
 record Deal(string Kind, string Name, double Qty, double Max, double Cost, double Value, double Profit, double? Sells, string? Mats, bool Done);
 record QueueStep(string Action, string Name, double Qty, double? Price, string Why);
-record Price(string Name, double? Now, double? Market, double? Region, double? SaleRate, double? SoldDay, double Listed);
+record Price(string Name, double? Now, double? Market, double? SaleRate, double? SoldDay, double Listed);
 record ReportData(string Addon, double Saved, double Scan, Card Cards, List<Character> Characters, List<Day> Days, List<SaleRange> Sales,
     List<LastSale> LastSales, List<Auction> Auctions, double AuctionsAt, List<Deal> Deals, List<QueueStep> Queue);
 
@@ -274,7 +274,7 @@ sealed partial class Report
         foreach (var (id, v) in db.Table("items").Map)
         {
             if (v is not LuaTable i || !names.TryGetValue(id, out var name)) continue;
-            Prices.Add(new Price(name, scan.Table(id).NumOrNull("min") ?? i.NumOrNull("ah"), i.NumOrNull("market"), i.NumOrNull("saleAvg"),
+            Prices.Add(new Price(name, scan.Table(id).NumOrNull("min") ?? i.NumOrNull("ah"), i.NumOrNull("market"),
                 i.NumOrNull("saleRate"), i.NumOrNull("soldDay"), scan.Table(id).Num("q")));
         }
         Prices.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));

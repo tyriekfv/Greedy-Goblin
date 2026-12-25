@@ -422,7 +422,7 @@ end
 -- Gap deals: buy every unit up to a jump in the price, post at the price after the jump (matching it, never above
 -- market). tiers = { { price, qty }, ... } cheapest first. The whole cheap chunk must fit in half a day of region sales
 -- (gapDay, with what is held) and in the purse; the price after it needs 5 units (a wall, not a stray listing) and must
--- be gapPct % above the average paid. Profit is counted at what buyers really pay when that is lower.
+-- be gapPct % above the average paid. Profit is counted at the usual realm price when a few listings pulled the market value far up.
 -- any: whatever the least profit of the settings (the tab shows more of them when it is lowered, without a new scan).
 -- Returns { qty, cost, max, value (the price to post at), profit } of the most profitable chunk, or nil
 ---------------------------------------------------------------------------
@@ -567,7 +567,7 @@ end
 
 -- TSM's market value lags behind when prices fall. When it is over 1.5 times the lowest reasonable listing, a post
 -- matches that listing (never below it). Reasonable: at least 3 units and a tenth of all listed at or below it, and no
--- junk: listings under 40% of what buyers really pay are passed over. Returns that price, or nil (no such drop)
+-- junk: listings under 40% of the usual realm price are passed over. Returns that price, or nil (no such drop)
 local DROP, JUNK = 1.5, 0.4
 local function DroppedTo(id, rows, market)
     local least = ns.ResaleValue(id, market) * JUNK
@@ -584,11 +584,11 @@ end
 
 -- Other players' listings below the market price: one buy step that clears them all, or nil and why not.
 -- Worth it when every one can be bought (gear: one item per auction), reselling them all still pays after the AH
--- cut at what buyers really pay (ns.ResaleValue: the market value, or the region sale average when lower), and the
+-- cut (at ns.ResaleValue: the realm's market value, or its longer history when that was pulled far up), and the
 -- whole cost fits the budget. What is bought is still posted at market.
 local function ClearStep(id, rows, market, isCommodity, plan, var)
     local qty, cost, gain, top = 0, 0, 0, 0
-    local real = var and market or ns.ResaleValue(id, market)   -- TSM's sale average is a blend of all endings
+    local real = var and market or ns.ResaleValue(id, market)   -- TSM's history is a blend of all endings
     for _, r in ipairs(rows) do
         if r[1] >= market then break end
         if not isCommodity and not r[3] then return nil, "some cannot be bought one by one", 0 end
@@ -598,7 +598,7 @@ local function ClearStep(id, rows, market, isCommodity, plan, var)
     if qty == 0 then return nil, nil, 0 end
     local step = { a = "buy", id = id, var = var, qty = qty, max = top, use = "resell", value = market, src = "clear", plan = plan,
         why = string.format("buy out %d below market %s (cost %s, resale gain %s)", qty, Money(market), Money(cost), Money(gain)) }
-    if gain < 0 then return nil, string.format("reselling them %s would lose %s", real < market and "at the " .. Money(real) .. " buyers really pay" or "at market", Money(-gain)), qty end
+    if gain < 0 then return nil, string.format("reselling them %s would lose %s", real < market and "at the usual realm price " .. Money(real) or "at market", Money(-gain)), qty end
     -- they must actually sell: no buyouts of slow sellers, nor of more than about a day of region sales
     local sells, perDay = SellsWell(id)
     if not sells then return nil, perDay and "it sells slowly (TSM sale rate / sold per day)" or "no TSM sales data for it", qty end

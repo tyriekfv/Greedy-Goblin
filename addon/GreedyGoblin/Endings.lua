@@ -12,7 +12,7 @@ local GetItemInfo = ns.GetItemInfo
 ns.MAX_SAME_ENDING = 5        -- never hold more than this many of one item with one ending (bags + auctions)
 local DAY = 86400
 local KEEP_DAYS = 30          -- a price not seen for this long is forgotten
-ns.ENDING_MAX = 2.5           -- an ending is worth at most this many times the base item's average sale price: what others
+ns.ENDING_MAX = 2.5           -- an ending is worth at most this many times the base item's realm price: what others
                               -- ask is no proof that anyone pays it (decided with the user 2026-12-18; may post below their asks)
 local VENDOR_X = 2            -- a deal costs at most this many times what a merchant pays back: that caps the loss
 
@@ -100,7 +100,7 @@ local function Trusted(id, prices)
 end
 
 local function Cap(id, v)
-    local avg = ns.HasTSM() and ns.TsmPrice("DBRegionSaleAvg", id) or ns.ValueOf(id)
+    local avg = ns.ResaleValue(id, ns.ValueOf(id))
     return avg and avg > 0 and math.min(v, math.floor(avg * ns.ENDING_MAX)) or v
 end
 

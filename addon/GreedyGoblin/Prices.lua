@@ -33,11 +33,12 @@ function ns.SalesOf(id)
     return math.floor(r * 1000 + 0.5) / 1000, math.floor(d * 100 + 0.5) / 100
 end
 
--- what a resale is really worth: the region's average sale price when it is below the market value
--- (a few joke listings can pull the market value of a cheap item up tenfold)
+-- what a resale is really worth: this realm's market value (prices never come from the region: other realms, factions
+-- and rulesets differ). A few joke listings can pull it up tenfold: at twice this realm's own longer history or more,
+-- the history counts
 function ns.ResaleValue(id, market)
-    local avg = market and ns.HasTSM() and TsmPrice("DBRegionSaleAvg", id)
-    return avg and avg < market and avg or market
+    local usual = market and ns.HasTSM() and TsmPrice("DBHistorical", id)
+    return usual and usual > 0 and market >= usual * 2 and usual or market
 end
 
 -- the price name the price source reports in the status line
@@ -84,7 +85,6 @@ function ns.RefreshPrices()
             e.market = TsmPrice("DBMarket", id)
             e.hist = TsmPrice("DBHistorical", id)
             e.de = TsmPrice("Destroy", id)
-            e.saleAvg = TsmPrice("DBRegionSaleAvg", id)   -- region average price really paid
             e.saleRate, e.soldDay = ns.SalesOf(id)   -- region sale rate (0-1) and units sold per day
         elseif api then
             e.ah = api.GetAuctionPriceByItemID(ADDON, id)

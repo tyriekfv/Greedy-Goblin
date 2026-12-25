@@ -19,7 +19,7 @@ M.items[3] = { name = "Old Tooth", sell = 28 }
 M.items[4] = { name = "Rag", quality = 0, sell = 3, classID = 4 }
 M.items[5] = { name = "Letter" }
 M.items[6] = { name = "Cheap Belt", classID = 4, sub = 1, quality = 2, sell = 100 }
-local tsm = { DBMarket = { [1] = 1500, [2] = 1800, [3] = 3300, [4] = 900, [6] = 200 }, DBRegionSaleAvg = { [3] = 100 }, Destroy = { [2] = 900, [6] = 500 },
+local tsm = { DBMarket = { [1] = 1500, [2] = 1800, [3] = 3300, [4] = 900, [6] = 200 }, DBHistorical = { [3] = 100 }, Destroy = { [2] = 900, [6] = 500 },
     DBRegionSaleRate = { [1] = 0.5, [2] = 0.5, [3] = 0.03, [6] = 0.1 }, DBRegionSoldPerDay = { [1] = 50 } }
 TSM_API = { GetCustomPriceValue = function(src, s) local id = tonumber(s:match("%d+")); local n, mul = src:match("^(%w+)%*(%d+)$")
     local v = tsm[n or src] and tsm[n or src][id]; return v and math.floor(v * (tonumber(mul) or 1) + 0.5) or nil end }
