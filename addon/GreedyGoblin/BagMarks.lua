@@ -20,6 +20,10 @@ function ns.BestUse(id, key, bound)
     local name, _, quality, _, _, _, _, _, _, _, sell, class = GetItemInfo(id)
     if not name or Settings().keep[id] or ns.ForCrafting and ns.ForCrafting(id) then return nil end
     sell = sell or 0
+    if not bound then   -- came back unsold too often
+        local up, brings = ns.GivenUp(id, key)
+        if up then return up == "de" and "DE" or "V", brings end
+    end
     local use, best = nil, 0
     if sell > 0 then use, best = "V", sell end
     if quality == 0 then return use, best end

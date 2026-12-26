@@ -36,7 +36,7 @@ GreedyGoblinPlan = { made = 1799999000, note = "test plan", budget = 500000, ste
 } }
 
 local ns = M.Load(ADDON, { "Core.lua", "Inventory.lua", "Prices.lua", "Endings.lua", "Professions.lua", "MarketScan.lua", "LiveScan.lua",
-    "AhLog.lua", "Ledger.lua", "Limits.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Switch.lua", "Commands.lua" })
+    "AhLog.lua", "Ledger.lua", "Limits.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Switch.lua", "BagMarks.lua", "Commands.lua" })
 M.Fire("ADDON_LOADED", "GreedyGoblin")
 M.Fire("PLAYER_LOGIN")
 M.Run(1)
@@ -700,7 +700,50 @@ check("lotus: posted at first", Bag(8831).act == "post", Bag(8831).act)
 for _, h in ipairs({ 60, 30, 6 }) do Mail("expired", "Purple Lotus (308)", h, 8831) end
 for _, h in ipairs({ 30, 6 }) do Mail("expired", "Silk Sash", h, 7050) end
 check("came back three times, the fees eat the rest: to the merchant", Bag(8831).act == "vendor" and Bag(8831).why:find("came back unsold 3 times"), Bag(8831).why)
-check("gear nobody buys: says so, but never sells it by itself", Bag(7050).act == "none" and Bag(7050).why:find("a merchant pays 8137"), Bag(7050).why)
+for _, h in ipairs({ 100, 80 }) do Mail("expired", "Purple Lotus (308)", h, 8831) end
+M.items[8833], M.bags[0][3] = { name = "Peacebloom", sell = 10, commodity = true }, { 8833, 40 }
+tsm.DBMarket[8833], tsm.DBRegionSaleRate[8833], tsm.DBRegionSoldPerDay[8833] = 18, 0.6, 4000
+for _, h in ipairs({ 100, 80, 60, 40, 20, 6 }) do Mail("expired", "Peacebloom (200)", h, 8833) end
+check("herbs that came back six times are still posted", ns.CameBack(8833) == 6 and Bag(8833).act == "post", Bag(8833).why)
+
+io.write("single items that keep coming back\n")
+check("two tries: posted again", ns.CameBack(7050) == 2 and Bag(7050).act == "post", Bag(7050).why)
+Mail("expired", "Silk Sash", 60, 7050)
+check("three tries: to the merchant", Bag(7050).act == "vendor" and Bag(7050).each == 8137 and Bag(7050).why:find("came back unsold 3 times: a merchant pays 8137"), Bag(7050).why)
+check("... the bag letter and the tooltip say the same", ns.BestUse(7050) == "V")
+tsm.Destroy = { [7050] = 12589 }
+check("this character can't disenchant: still the merchant", Bag(7050).act == "vendor")
+M.spells[13262] = true
+check("disenchanting brings more: that", Bag(7050).act == "de" and Bag(7050).each == 11959 and ns.BestUse(7050) == "DE", Bag(7050).act)
+q.steps, q.vendor, q.de = {}, {}, {}
+ns.BuildPlan()
+check("the plan marks it, no post, and the button has it", q.de[7050] == 1 and not ns.PostQueued(7050) and ns.NextToDisenchant() == 7050, q.de[7050])
+ns.BuildPlan(); check("a second plan doesn't count it twice", q.de[7050] == 1 and Bag(7050).act == "de", q.de[7050])
+q.de[7050] = 2; ns.BuildPlan(); check("one bought to disenchant stays marked", q.de[7050] == 1 and q.bagDe[7050] == nil and Bag(7050).why == "bought to disenchant", q.de[7050])
+q.de, q.bagDe = {}, {}; ns.BuildPlan()
+ns.ToggleKeep(7050); check("Keep: hands off", q.de[7050] == nil and Bag(7050).act == "none")
+ns.ToggleKeep(7050)
+ns.Settings().giveUp = 0; check("setting Never: posted", Bag(7050).act == "post"); ns.Settings().giveUp = 4
+check("setting 4 tries: posted", Bag(7050).act == "post"); ns.Settings().giveUp = nil
+M.items[7054], M.bags[0][4], tsm.DBMarket[7054] = { name = "Epic Sash", sell = 9000, classID = 4, quality = 4 }, { 7054, 1 }, 124261
+for _, h in ipairs({ 60, 30, 6 }) do Mail("expired", "Epic Sash", h, 7054) end
+check("epics are left to you", ns.CameBack(7054) == 3 and Bag(7054).act == "post", Bag(7054).act); M.bags[0][4], tsm.DBMarket[7054] = nil, nil
+tsm.DBMarket[7050] = 300000; check("next to nothing against its price: posted", Bag(7050).act == "post"); tsm.DBMarket[7050] = 124261
+Mail("sold", "Silk Sash", 1); check("one sold: starts from zero", Bag(7050).act == "post"); table.remove(GreedyGoblinDB.mySales)
+local function Ended(key, name) return "|Hitem:7050:0:0:0:0:0:" .. key .. ":0|h[Silk Sash " .. name .. "]|h" end
+M.bags[0][2] = { 7050, 1, false, Ended(841, "of the Bear") }
+check("another ending than the one that came back: gets its own tries", Bag(7050).act == "post", Bag(7050).why)
+for _, h in ipairs({ 60, 30, 6 }) do Mail("expired", "Silk Sash of the Bear", h, 7050) end
+check("that ending came back three times too", Bag(7050).act == "de", Bag(7050).act .. " " .. Bag(7050).why)
+M.bags[0][4] = { 7050, 1, false, Ended(842, "of the Owl") }
+M.bags[0][4], q.steps = nil, {}; ns.BuildPlan()
+M.bags[0][1], M.bags[0][5] = { 7050, 1, false, Ended(842, "of the Owl") }, nil
+local _, slot = ns.NextToDisenchant()
+check("one with a new ending drops after the plan: the button leaves it alone", slot and slot[1] == 0 and slot[2] == 2, slot and slot[2])
+M.bags[0][4], M.bags[0][1] = M.bags[0][1], nil
+check("a new ending next to it: none is disenchanted", Bag(7050).act == "post", Bag(7050).act)
+M.items[7050].commodity, M.bags[0][2], M.bags[0][4], M.spells[13262], tsm.Destroy = nil, nil, nil, nil, nil
+tsm.DBMarket[8833], q.de, q.bagDe, q.vendor, q.bagVendor = nil, {}, nil, {}, nil
 for _, id in ipairs({ 8831, 8832, 18361, 7050 }) do tsm.DBMarket[id] = nil; M.listings[id] = nil end
 scan.items, M.bags, M.money, ns.budget, ns.spent, GreedyGoblinDB.mySales = items, bags, money, budget, spent, sales
 q.steps = {}; M.Fire("AUCTION_HOUSE_CLOSED"); M.Run(2)

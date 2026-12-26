@@ -4,6 +4,8 @@
 local _, ns = ...
 local GetItemInfo = ns.GetItemInfo
 local Settings = ns.Settings
+local GetNumSlots = C_Container and C_Container.GetContainerNumSlots or GetContainerNumSlots
+local GetSlotLink = C_Container and C_Container.GetContainerItemLink or GetContainerItemLink
 local FRESH = 20 * 60          -- a market scan older than this is made again first, when the server allows it
 local OLD = 3 * 3600           -- deals of a scan older than this are not queued: they are gone by now
 
@@ -13,14 +15,31 @@ ns.PLAN_TIP = "Scans the market (once every 15 min at most), decides for every i
 -- what posting qty of an item brings: after the cut, at the usual realm price when the market value was pulled far up, and with
 -- the deposits lost on listings that don't sell and are posted again. The deposit of the one that sells comes back with the
 -- money (seen in the sale mails), so it is deposit * (1 / sale rate - 1); sale rate not known: one lost deposit.
--- What came back unsold counts as well: after two rounds at best one in three sells
+-- What came back unsold counts as well: after two rounds one in three sells. It doesn't get worse than that: cheap things that
+-- stack, like herbs, are worth another try as long as the fees leave more than a merchant pays
 function ns.PostNet(id, qty, sell, market)
-    local rate = math.min(ns.SalesOf and ns.SalesOf(id) or 0.5, 1 / (ns.CameBack(id) + 1))
+    local rate = math.min(ns.SalesOf and ns.SalesOf(id) or 0.5, 1 / (math.min(ns.CameBack(id), 2) + 1))
     return ns.ResaleValue(id, market) * (1 - ns.AH_CUT) * qty - ns.Deposit(sell, market, qty) * (1 / math.min(1, math.max(rate, 0.05)) - 1)
 end
 
+-- single items that came back too often: only when that goes for every one in the bags, each with its own ending
+local function GiveUp(id)
+    local use, brings, back
+    for _, bag in ipairs(ns.BagList()) do
+        for slot = 1, (GetNumSlots(bag) or 0) do
+            local link = GetSlotLink(bag, slot)
+            if link and ns.ItemIDFromLink(link) == id then
+                local u, b, n = ns.GivenUp(id, ns.PricedEnding(link))
+                if not u then return end
+                if not back or n < back then use, brings, back = u, b, n end
+            end
+        end
+    end
+    return use, brings, back
+end
+
 -- every item in the bags: { id, qty, market?, each, act, why }, best value first.
--- act: post | vendor (the merchant button sells it) | none (left alone)
+-- act: post | vendor (the merchant button sells it) | de (the Disenchant button on the queue) | none (left alone)
 function ns.BagPlan()
     ns.ScanInventory()
     local c, st, q = ns.Char(), Settings(), ns.TradeQueue()
@@ -36,18 +55,23 @@ function ns.BagPlan()
         if not name then e.why = "the game hasn't loaded this item yet"
         elseif st.keep[id] then e.kept, e.why = true, "you keep it"
         elseif c.bound[id] then e.each, e.why = 0, "soulbound"
-        elseif (q.de[id] or 0) > 0 then e.why = "bought to disenchant"
+        elseif (q.de[id] or 0) > (q.bagDe and q.bagDe[id] or 0) then e.why = "bought to disenchant"
         elseif (q.vendor[id] or 0) > (q.bagVendor and q.bagVendor[id] or 0) then e.act, e.each, e.why = "vendor", sell, "bought to sell to a merchant"
         elseif ns.ForCrafting and ns.ForCrafting(id) then e.why = "material for a craft you planned"
         elseif quality == 0 then e.act, e.each, e.why = "vendor", sell, "junk: the merchant button sells it"
         else
             local net = market and ns.PostNet(id, qty, sell, price) or 0
             local back, _, perDay = ns.CameBack(id), ns.SalesOf(id)
+            local use, brings, times = GiveUp(id)
             -- came back twice or more, and hardly one a day is sold anywhere: more fees won't change that
             local dud = back >= 2 and sell > 0 and (perDay or 0) < 1
-            if back >= 2 and sell > 0 and (dud or net <= sell * qty) then
-                e.each, e.why = sell, string.format("came back unsold %d times: a merchant pays %s each", back, ns.Money(sell))
-                if gear then e.why = e.why .. ". Sell it there yourself, or press Post to try again" else e.act = "vendor" end
+            if use then
+                local paid = ns.PaidFor(id)
+                e.act, e.each = use, brings
+                e.why = string.format("came back unsold %d times: %s", times, use == "de" and "disenchanting brings about " .. ns.Money(brings) or "a merchant pays " .. ns.Money(brings))
+                    .. (paid and " (you paid " .. ns.Money(paid) .. ")" or "") .. ". Press Post to try again, or Keep"
+            elseif back >= 2 and sell > 0 and not gear and (dud or net <= sell * qty) then
+                e.act, e.each, e.why = "vendor", sell, string.format("came back unsold %d times: a merchant pays %s each", back, ns.Money(sell))
             elseif market and net > sell * qty then e.act, e.why = "post", "the auction house pays more than a merchant"
             elseif sell > 0 and not gear then e.act, e.each, e.why = "vendor", sell, "a merchant pays more than the auction house after the cut and deposits"
             else e.each, e.why = 0, gear and "gear that is not worth posting: decide yourself" or "no price known" end
@@ -93,6 +117,8 @@ function ns.ToggleKeep(id)
         if s then RemoveStep(s) end
         q.vendor[id] = nil
         if q.bagVendor then q.bagVendor[id] = nil end
+        q.de[id] = nil
+        if q.bagDe then q.bagDe[id] = nil end
     end
     ns.TradePrepare()
 end
@@ -102,16 +128,23 @@ function ns.BuildPlan()
     ns.planWanted = false
     local q = ns.TradeQueue()
     for i = #q.steps, 1, -1 do if q.steps[i].src == "bags" then table.remove(q.steps, i) end end
-    -- items marked for the merchant by the last plan: marked anew below (what was bought for a merchant stays marked)
-    for id, n in pairs(q.bagVendor or {}) do
-        local left = (q.vendor[id] or 0) - n
-        q.vendor[id] = left > 0 and left or nil
+    -- items marked for the merchant or to disenchant by the last plan: marked anew below (what was bought for that stays marked)
+    for of, marks in pairs({ vendor = q.bagVendor or {}, de = q.bagDe or {} }) do
+        for id, n in pairs(marks) do
+            local left = (q[of][id] or 0) - n
+            q[of][id] = left > 0 and left or nil
+        end
     end
-    q.bagVendor = {}
-    local posts, sold = 0, 0
+    q.bagVendor, q.bagDe = {}, {}
+    local posts, sold, des = 0, 0, 0
     for _, e in ipairs(ns.BagPlan()) do
         if e.act == "post" then if AddPost(e) then posts = posts + 1 end
-        elseif e.act == "vendor" then
+        elseif e.act == "de" then
+            if not PostQueued(e.id) then
+                q.de[e.id], q.bagDe[e.id] = e.qty, e.qty
+                des = des + 1
+            end
+        elseif e.act == "vendor" and not PostQueued(e.id) then
             local _, _, quality = GetItemInfo(e.id)
             if quality ~= 0 then   -- grey items are sold by the merchant button anyway
                 local add = e.qty - (q.vendor[e.id] or 0)
@@ -123,7 +156,7 @@ function ns.BuildPlan()
     local m = GreedyGoblinDB.market and GreedyGoblinDB.market.latest
     local fresh = m and time() - m.time < OLD
     if fresh then ns.FindDeals(true) end
-    ns.planMsg = string.format("Plan made: %d to post, %d for a merchant%s.", posts, sold,
+    ns.planMsg = string.format("Plan made: %d to post, %d for a merchant%s%s.", posts, sold, des > 0 and string.format(", %d to disenchant (button on the trade queue)", des) or "",
         fresh and "" or "; no deals, because the market scan is " .. (m and "too old" or "missing"))
     print("|cff33ff99Greedy Goblin|r " .. ns.planMsg)
     ns.TradePrepare()

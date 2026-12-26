@@ -1328,7 +1328,7 @@ function ns.QueueResell()
     end
     for id in pairs(want) do
         local n = BagCount(id)
-        if n > 0 and not have[id] then
+        if n > 0 and not have[id] and not ns.GivenUp(id) then
             table.insert(q.steps, { a = "post", id = id, qty = n, price = ns.ValueOf(id), src = "resell", why = "resell" })
             added = added + 1
         end
@@ -1453,6 +1453,12 @@ function ns.TradeClear() StaticPopup_Show("GREEDYGOBLIN_CLEAR") end
 -- At a merchant: sell grey junk and what is marked for the vendor (bought below what a merchant pays, or a
 -- merchant pays more than the AH would after its cut). Only profitable sales. Not an AH action: one click sells them all.
 ---------------------------------------------------------------------------
+-- gear a plan gave up on because it kept coming back: asked again for the very piece, as one with another ending may have dropped since
+local function StillGivenUp(marks, id, bag, slot)
+    local m = Q()[marks]
+    if not (m and (m[id] or 0) > 0 and ns.IsGear(id)) then return true end
+    return ns.GivenUp(id, ns.PricedEnding(GetSlotLink(bag, slot))) ~= nil
+end
 local function VendorPlan()   -- { {bag, slot, id, count} } of what the merchant button sells now
     local q, out, left = Q(), {}, {}
     for id, n in pairs(q.vendor) do left[id] = n end
@@ -1464,7 +1470,7 @@ local function VendorPlan()   -- { {bag, slot, id, count} } of what the merchant
                 local _, _, quality, _, _, _, _, _, _, _, sell = GetItemInfo(id)
                 if quality == 0 and (sell or 0) > 0 then
                     table.insert(out, { bag, slot, id, n })   -- grey junk: always worth selling
-                elseif left[id] and left[id] > 0 and n <= left[id] and (sell or 0) > 0 then
+                elseif left[id] and left[id] > 0 and n <= left[id] and (sell or 0) > 0 and StillGivenUp("bagVendor", id, bag, slot) then
                     -- never a stack bigger than what is marked: the rest may be the player's own
                     table.insert(out, { bag, slot, id, n }); left[id] = left[id] - n
                 end
@@ -1534,6 +1540,7 @@ function ns.SellToVendor()
         if q.vendor[e[3]] then
             q.vendor[e[3]] = q.vendor[e[3]] - e[4]
             if q.vendor[e[3]] <= 0 then q.vendor[e[3]] = nil end
+            if q.bagVendor and q.bagVendor[e[3]] then q.bagVendor[e[3]] = math.min(q.bagVendor[e[3]], q.vendor[e[3]] or 0) end
         end
         sold, gold = sold + e[4], gold + e[4] * VendorSell(e[3])
     end
@@ -1601,8 +1608,7 @@ end
 local function NextToDisenchant()
     for id, left in pairs(Q().de) do
         if left > 0 then
-            local slot = Slots(id)[1]
-            if slot then return id, slot end
+            for _, slot in ipairs(Slots(id)) do if StillGivenUp("bagDe", id, slot[1], slot[2]) then return id, slot end end
         end
     end
 end
@@ -1749,6 +1755,7 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _)
             if q.de[id] and before and BagCount(id) < before then
                 q.de[id] = q.de[id] - (before - BagCount(id))
                 if q.de[id] <= 0 then q.de[id] = nil end
+                if q.bagDe and q.bagDe[id] then q.bagDe[id] = math.min(q.bagDe[id], q.de[id] or 0) end
                 deTarget, deBefore = nil, nil
             end
             Refresh()

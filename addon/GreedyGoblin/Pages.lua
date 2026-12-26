@@ -234,7 +234,7 @@ end
 ---------------------------------------------------------------------------
 -- My bags
 ---------------------------------------------------------------------------
-local ACT = { post = GREEN .. "Post|r", vendor = "|cffffd100Merchant|r", none = GREY .. "Leave|r" }
+local ACT = { post = GREEN .. "Post|r", vendor = "|cffffd100Merchant|r", de = "|cffc58cffDisenchant|r", none = GREY .. "Leave|r" }
 local function CreateBags(w)
     local p = Page(w)
     local about = Text(p, "GameFontHighlightSmall", 640)
@@ -261,11 +261,13 @@ local function CreateBags(w)
     p.list.head:SetPoint("TOPLEFT", 0, -50)
     p.list.empty:SetText("Your bags are empty.")
     function p.Refresh()
-        local rows, post, vendor = ns.BagPlan(), 0, 0
+        local rows, post, vendor, de = ns.BagPlan(), 0, 0, 0
         for _, e in ipairs(rows) do
-            if e.act == "post" then post = post + e.each * e.qty elseif e.act == "vendor" then vendor = vendor + e.each * e.qty end
+            if e.act == "post" then post = post + e.each * e.qty elseif e.act == "vendor" then vendor = vendor + e.each * e.qty
+            elseif e.act == "de" then de = de + e.each * e.qty end
         end
-        p.sum:SetText(string.format("To post: about %s. For a merchant: %s. The price is checked again before each post.", Money(post), Money(vendor)))
+        p.sum:SetText(string.format("To post: about %s. For a merchant: %s.%s The price is checked again before each post.", Money(post), Money(vendor),
+            de > 0 and " To disenchant: about " .. Money(de) .. "." or ""))
         p.list.data = rows
         p.list.Draw()
     end
@@ -368,6 +370,7 @@ local NUMBERS = {
     { "gapPct", "Gap flips: next price at least this much higher", 5, 10, 100, Pct },
     { "gapDay", "Gap flips: at most this part of a day of sales", 5, 5, 100, Pct },
     { "minSaleRate", "Only buy items with at least this sale rate", 5, 0, 90, Pct },
+    { "giveUp", "Single items: tries at the auction house before merchant or disenchant", 1, 0, 10, function(v) return v == 0 and "Never" or v == 1 and "1 try" or v .. " tries" end },
     { "maxDeals", "Most deals added from one scan", 5, 5, 200, tostring },
 }
 local SWITCHES = {
@@ -384,8 +387,8 @@ local function CreateSettings(w)
     p.nums, p.switches = {}, {}
     for i, n in ipairs(NUMBERS) do
         local key, step, lo, hi = n[1], n[3], n[4], n[5]
-        local row = Box(p, i % 2 == 1 and C.odd or C.even, W - 24, 26)
-        row:SetPoint("TOPLEFT", 0, -(i - 1) * 26)
+        local row = Box(p, i % 2 == 1 and C.odd or C.even, W - 24, 24)
+        row:SetPoint("TOPLEFT", 0, -(i - 1) * 24)
         local t = Text(row, "GameFontHighlightSmall", 420)
         t:SetPoint("LEFT", 8, 0)
         t:SetText(n[2])
@@ -404,7 +407,7 @@ local function CreateSettings(w)
         plus:SetPoint("LEFT", v, "RIGHT", 4, 0)
         p.nums[key] = { minus = minus, plus = plus, text = v, show = n[6] }
     end
-    local y = -#NUMBERS * 26 - 10
+    local y = -#NUMBERS * 24 - 10
     for i, s in ipairs(SWITCHES) do
         local b = FlatButton(p, "", 50, 20, function() Settings()[s[1]] = not Settings()[s[1]]; if ns.RepaintBags then ns.RepaintBags() end; p.Refresh() end)
         b:SetPoint("TOPLEFT", 4 + (i - 1) % 2 * 420, y - math.floor((i - 1) / 2) * 26)

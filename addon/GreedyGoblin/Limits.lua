@@ -111,23 +111,48 @@ local function Index()
             for _, k in ipairs({ name, Base(name) }) do index.sold[k] = math.max(index.sold[k] or 0, m.t) end
         elseif name and m.t and m.kind == "expired" then
             local by, k = m.id and index.id or index.name, m.id or name
-            by[k] = by[k] or {}; table.insert(by[k], m.t)
+            by[k] = by[k] or {}; table.insert(by[k], { m.t, name })
         end
     end
     return index
 end
 -- how many rounds of an item came back since it last sold (none when the last one is over a week ago)
-function ns.CameBack(id)
-    local name, ix = GetItemInfo(id), Index()
+-- only: its full name, to count just the ones with that very ending
+function ns.CameBack(id, only)
+    local name, ix = only or GetItemInfo(id), Index()
     local sold, times = name and ix.sold[name] or 0, {}
     for _, l in ipairs({ ix.id[id] or {}, name and ix.name[name] or {} }) do
-        for _, t in ipairs(l) do if t - DAY > sold then table.insert(times, t) end end
+        for _, e in ipairs(l) do if e[1] - DAY > sold and (not only or e[2] == only) then table.insert(times, e[1]) end end
     end
     table.sort(times)
     if not times[1] or time() - times[#times] > REMEMBER then return 0 end
     local n, start = 0, nil
     for _, t in ipairs(times) do if not start or t - start > ROUND then n, start = n + 1, t end end
     return n
+end
+
+---------------------------------------------------------------------------
+-- Single items (gear, recipes: what doesn't stack) that came back unsold too often (setting giveUp): disenchant them or sell them to
+-- a merchant, whichever brings more. Not for epics, nor when it brings next to nothing against the price (writs: a merchant pays
+-- nothing for them and posting costs 1c). Things that stack are never given up this way.
+-- Returns "de" | "vendor", what it brings, how often it came back; nil = go on posting
+---------------------------------------------------------------------------
+local WORTH = 0.05   -- it must bring at least this part of its price
+function ns.GivenUp(id, ending)
+    local tries = tonumber(ns.Settings().giveUp) or 0
+    local name, _, quality, _, _, _, _, stack, _, _, sell, class = GetItemInfo(id)
+    if tries <= 0 or not name or stack ~= 1 or (quality or 0) >= 4 then return end
+    local back = ns.CameBack(id, ending and ns.FullName(id, ending) or name)
+    if back < tries then return end
+    local use, brings = "vendor", sell or 0
+    if (class == 2 or class == 4) and quality >= 2 and ns.HasTSM() and ns.CanDisenchant() then
+        local de = (ns.TsmPrice("Destroy", id) or 0) * (1 - ns.AH_CUT)
+        if de > brings then use, brings = "de", math.floor(de) end
+    end
+    local market
+    if ending then market = ns.EndingValue(id, ending) else market = ns.ValueOf(id) end
+    if brings <= 0 or brings < (market or 0) * WORTH then return end
+    return use, brings, back
 end
 
 ---------------------------------------------------------------------------

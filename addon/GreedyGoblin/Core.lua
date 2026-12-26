@@ -161,6 +161,7 @@ local DEFAULTS = {
     saleSound = true,        -- ... and a coin sound
     bagMarks = true,         -- AH / V / DE on the items in the bags (BagMarks.lua)
     tooltip = true,          -- prices in item tooltips (Tooltip.lua)
+    giveUp = 3,              -- single items that came back unsold this often go to a merchant or are disenchanted (Limits.lua); 0 = never
     postDuration = 3,        -- longest posting time: 1 = 2 h, 2 = 8 h, 3 = 24 h (8 h when 24 h costs a big deposit, Trade.lua)
 }
 
