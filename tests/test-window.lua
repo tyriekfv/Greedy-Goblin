@@ -8,7 +8,7 @@ local function check(name, cond, info)
     else failed = failed + 1; io.write("  FAIL  ", name, info ~= nil and ("  (" .. tostring(info) .. ")") or "", "\n") end
 end
 local FILES = { "Core.lua", "Inventory.lua", "Prices.lua", "Endings.lua", "Professions.lua", "MarketScan.lua", "LiveScan.lua", "AhLog.lua",
-    "Ledger.lua", "Plan.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Crafting.lua", "Recipes.lua", "Skillup.lua", "Browse.lua", "Alerts.lua", "BagMarks.lua", "Tooltip.lua", "Switch.lua", "Commands.lua" }
+    "Ledger.lua", "Plan.lua", "Limits.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Crafting.lua", "Recipes.lua", "Skillup.lua", "Browse.lua", "Alerts.lua", "BagMarks.lua", "Tooltip.lua", "Switch.lua", "Commands.lua" }
 local DIR = "addon/GreedyGoblin"
 
 M.items[2589] = { name = "Linen Cloth", sell = 13, commodity = true }
@@ -79,7 +79,7 @@ for _, s in ipairs(q.steps) do kinds[s.src .. ":" .. s.id] = s end
 check("posts for both cloths, a buy for the cheap writ", #q.steps == 3 and kinds["bags:4306"] and kinds["bags:2589"] and kinds["snipe:7010"], #q.steps)
 check("the potion is marked for the merchant, junk and gear are not", q.vendor[118] == 5 and not q.vendor[4865] and not q.vendor[9999])
 check("a plan makes no auction house action by itself", #M.calls == calls)
-check("buys come first", ns.TradeCurrent().a == "buy")
+check("posts come first, deals after them", ns.TradeCurrent().a == "post")
 ns.MakePlan(); M.Run(5)
 check("planning again doesn't double anything", #q.steps == 3 and q.vendor[118] == 5, #q.steps .. "/" .. tostring(q.vendor[118]))
 ns.ToggleKeep(118); ns.ToggleKeep(4306); M.Run(3)

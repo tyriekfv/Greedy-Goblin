@@ -10,19 +10,13 @@ local OLD = 3 * 3600           -- deals of a scan older than this are not queued
 ns.PLAN_TIP = "Scans the market (once every 15 min at most), decides for every item in your bags whether to post it or sell it to a merchant, " ..
     "and adds the best deals your budget allows. Then press Next once per action."
 
--- what a deposit costs, about: 20% of the merchant price for 8 h, three times that for 24 h (used while it is at most 5% of
--- the price, as in Trade.lua)
-local function Deposit(sell, market, qty)
-    local d = sell * qty * 0.2
-    return d * 3 <= market * qty * 0.05 and d * 3 or d
-end
-
 -- what posting qty of an item brings: after the cut, at the usual realm price when the market value was pulled far up, and with
 -- the deposits lost on listings that don't sell and are posted again. The deposit of the one that sells comes back with the
--- money (seen in the sale mails), so it is deposit * (1 / sale rate - 1); sale rate not known: one lost deposit
+-- money (seen in the sale mails), so it is deposit * (1 / sale rate - 1); sale rate not known: one lost deposit.
+-- What came back unsold counts as well: after two rounds at best one in three sells
 function ns.PostNet(id, qty, sell, market)
-    local rate = ns.SalesOf and ns.SalesOf(id)
-    return ns.ResaleValue(id, market) * (1 - ns.AH_CUT) * qty - Deposit(sell, market, qty) * (1 / math.min(1, math.max(rate or 0.5, 0.05)) - 1)
+    local rate = math.min(ns.SalesOf and ns.SalesOf(id) or 0.5, 1 / (ns.CameBack(id) + 1))
+    return ns.ResaleValue(id, market) * (1 - ns.AH_CUT) * qty - ns.Deposit(sell, market, qty) * (1 / math.min(1, math.max(rate, 0.05)) - 1)
 end
 
 -- every item in the bags: { id, qty, market?, each, act, why }, best value first.
@@ -48,7 +42,13 @@ function ns.BagPlan()
         elseif quality == 0 then e.act, e.each, e.why = "vendor", sell, "junk: the merchant button sells it"
         else
             local net = market and ns.PostNet(id, qty, sell, price) or 0
-            if market and net > sell * qty then e.act, e.why = "post", "the auction house pays more than a merchant"
+            local back, _, perDay = ns.CameBack(id), ns.SalesOf(id)
+            -- came back twice or more, and hardly one a day is sold anywhere: more fees won't change that
+            local dud = back >= 2 and sell > 0 and (perDay or 0) < 1
+            if back >= 2 and sell > 0 and (dud or net <= sell * qty) then
+                e.each, e.why = sell, string.format("came back unsold %d times: a merchant pays %s each", back, ns.Money(sell))
+                if gear then e.why = e.why .. ". Sell it there yourself, or press Post to try again" else e.act = "vendor" end
+            elseif market and net > sell * qty then e.act, e.why = "post", "the auction house pays more than a merchant"
             elseif sell > 0 and not gear then e.act, e.each, e.why = "vendor", sell, "a merchant pays more than the auction house after the cut and deposits"
             else e.each, e.why = 0, gear and "gear that is not worth posting: decide yourself" or "no price known" end
         end

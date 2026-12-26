@@ -83,15 +83,27 @@ local BagCount
 -- a post of items that come by mail (bought, or a cancelled auction) waits while none of them are in the bags;
 -- with some in the bags it posts those and the rest waits
 local function Parked(s) return s.a == "post" and s.mail and BagCount(s.id, s.var) == 0 end
--- the order a trip runs in: every buy first, then cancels, then posts of what is in the bags;
--- what came by mail is posted after one visit to the mailbox
+local DEAL = { snipe = true, gap = true, de = true, vendor = true, ending = true }   -- the kinds of deal (step.src)
+-- a post whose fee is more than your gold waits until there is enough; the queue goes on with the others
+local function Waits(s) return s.a == "post" and s.needs and s.needs > GetMoney() end
+-- the order a trip runs in: buys a post or a plan needs, cancels, posts of what is in the bags, and only then deals: they get
+-- the gold and the bag room that is left. What came by mail is posted after one visit to the mailbox
 local ORDER = { buy = 1, cancel = 2, post = 3 }
+local function Rank(s) return s.a == "buy" and DEAL[s.src] and 4 or ORDER[s.a] or 9 end
 local function Current()
     local best
     for _, s in ipairs(Q().steps) do
-        if not Parked(s) and (not best or (ORDER[s.a] or 9) < (ORDER[best.a] or 9)) then best = s end
+        if not Parked(s) and not Waits(s) and (not best or Rank(s) < Rank(best)) then best = s end
     end
     return best
+end
+-- the waiting posts: how many, the smallest fee, the first one
+local function Waiting()
+    local n, least, first = 0, nil, nil
+    for _, s in ipairs(Q().steps) do
+        if not Parked(s) and Waits(s) then n, least, first = n + 1, math.min(least or s.needs, s.needs), first or s end
+    end
+    return n, least, first
 end
 local function NumParked()
     local n = 0
@@ -372,7 +384,9 @@ local function BudgetLeft(step)
         if step.src ~= "plan" then left = left - PlanReserved() end
         return math.max(0, math.min(left, GetMoney()))
     end
-    return math.max(0, math.min(ns.budget - ns.spent, GetMoney() - PlanReserved()))
+    -- the fees of what waits to be posted stay in the purse, and the fee to post what this step buys
+    local fees = ns.FeesDue() + (step and step.use == "resell" and ns.PostFee(step.id, step.value, step.qty) or 0)
+    return math.max(0, math.min(ns.budget - ns.spent, GetMoney() - PlanReserved() - fees))
 end
 
 -- an action ran out of time without a server answer: check the step again
@@ -470,8 +484,25 @@ local function IsGap(id) local t = Q().gap[id]; return t and time() - t < GAP_KE
 ---------------------------------------------------------------------------
 -- Buying
 ---------------------------------------------------------------------------
+-- deals only: too dear for the gold that is free now = skipped, the queue goes on
+local function TooDear(s, cost)
+    local left = BudgetLeft(s)
+    if cost <= left then return false end
+    if DEAL[s.src] then Drop(s, string.format("costs %s, only %s is free (posting fees are kept back)", Money(cost), Money(left)))
+    else Say("Over budget: " .. Money(cost) .. " needed, " .. Money(left) .. " left. Skip it or raise the budget.", "idle") end
+    return true
+end
 local function PrepareBuy(s, res)
     local rows = res.rows
+    if s.use == "resell" and DEAL[s.src] then
+        local why = ns.NoResale(s.id, s.var)
+        if why then return Drop(s, why) end
+    end
+    local carry = ns.CarryRoom(s.id)
+    if carry and carry < s.qty then
+        if carry == 0 or s.src == "gap" then return Drop(s, "you can carry only " .. ns.CarryMax(s.id) .. " of it") end
+        s.qty = carry
+    end
     if s.var then
         -- only listings with this very ending; and it must still pay at what the others ask now
         local prices
@@ -486,6 +517,9 @@ local function PrepareBuy(s, res)
         if not g then return Drop(s, "the gap has closed (or no longer fits your budget)") end
         s.qty, s.max, s.value = g.qty, g.max, g.value
     end
+    if DEAL[s.src] and ns.SlotsFor(s.id, Stackable(s.id) and s.qty or 1) > ns.BagRoom() then
+        return Drop(s, "no room in your bags for it")
+    end
     if res.commodity then
         local n, cost = 0, 0
         for _, r in ipairs(rows) do
@@ -495,7 +529,7 @@ local function PrepareBuy(s, res)
             if n >= s.qty then break end
         end
         if n == 0 then return Drop(s, "none at or below " .. Money(s.max) .. " now (cheapest " .. (rows[1] and Money(rows[1][1]) or "none") .. ")") end
-        if cost > BudgetLeft(s) then return Say("Over budget: " .. Money(cost) .. " needed, " .. Money(BudgetLeft(s)) .. " left. Skip it or raise the budget.", "idle") end
+        if TooDear(s, cost) then return end
         Ready(string.format("BUY %d x %s, all at once: press, then confirm\nfor %s (%s each, max %s)%s", n, StepName(s), Money(cost), Money(cost / n), Money(s.max),
             s.src == "gap" and "\nto post at the next price up, " .. Money(s.value) or ""), function()
             ns.LedgerTag(s.src, s.id, 30)
@@ -511,7 +545,7 @@ local function PrepareBuy(s, res)
             if r[3] then pick = r; break end   -- one auction per press; the next press searches again
         end
         if not pick then return Drop(s, "no listing at or below " .. Money(s.max) .. " now (cheapest " .. (rows[1] and Money(rows[1][1]) or "none") .. ")") end
-        if pick[1] > BudgetLeft(s) then return Say("Over budget: " .. Money(pick[1]) .. " needed, " .. Money(BudgetLeft(s)) .. " left. Skip it or raise the budget.", "idle") end
+        if TooDear(s, pick[1]) then return end
         Ready(string.format("BUY %s%s\nfor %s (max %s)", StepName(s), s.qty > 1 and string.format(" (%d to go, one per press)", s.qty) or "", Money(pick[1]), Money(s.max)), function()
             ns.LedgerTag(s.src, s.id)
             T.pending = { kind = "itembuy", step = s, price = pick[1] }
@@ -564,8 +598,16 @@ local function Duration(total, calc)
     local function Dep(d) local ok, v = pcall(calc, d); return ok and tonumber(v) or nil end
     local dur = math.max(1, math.min(3, math.floor(tonumber(Settings().postDuration) or 3)))
     local dep = Dep(dur)
-    if dur == 3 and (not dep or dep > total * MAX_DEPOSIT) then dur = 2; dep = Dep(dur) end
+    if dur == 3 and (not dep or dep > total * MAX_DEPOSIT or dep > GetMoney()) then dur = 2; dep = Dep(dur) end
     return dur, dep
+end
+-- more than your gold: this post waits, the next one is prepared
+local function CantPay(s, dep)
+    s.needs = dep and dep > GetMoney() and dep or nil
+    if not s.needs then return false end
+    Note(string.format("%s: posting costs %s and you have %s. It waits, going on with the next one.", StepName(s), Money(dep), Money(GetMoney())))
+    PrepareSoon()
+    return true
 end
 
 -- TSM's market value lags behind when prices fall. When it is over 1.5 times the lowest reasonable listing, a post
@@ -625,6 +667,11 @@ local function ClearStep(id, rows, market, isCommodity, plan, var)
     -- they must actually sell: no buyouts of slow sellers, nor of more than about a day of region sales
     local sells, perDay = SellsWell(id)
     if not sells then return nil, perDay and "it sells slowly (TSM sale rate / sold per day)" or "no TSM sales data for it", qty end
+    local bad = ns.NoResale(id, var)
+    if bad then return nil, bad, qty end
+    local carry = ns.CarryRoom(id)
+    if carry and carry < qty then return nil, "you can carry only " .. ns.CarryMax(id), qty end
+    if ns.SlotsFor(id, qty) > ns.BagRoom() then return nil, "no room in your bags for them", qty end
     local listed = Listed(id)
     if qty + listed > math.max(1, math.floor(perDay)) then
         return nil, string.format("%d%s is more than a day of sales (about %d)", qty, listed > 0 and string.format(" with your %d listed", listed) or "", math.floor(perDay)), qty
@@ -715,6 +762,7 @@ local function PreparePost(s, res)
     if res.commodity then
         local n = math.min(s.qty, inBags)
         local dur, dep = Duration(price * n, function(d) return C_AuctionHouse.CalculateCommodityDeposit(s.id, d, n) end)
+        if CantPay(s, dep) then return end
         Ready(string.format("POST %d x %s\nat %s %s each (%s total) for %d h, deposit %s%s", n, StepName(s), label, Money(price), Money(price * n),
             HOURS[dur], dep and Money(dep) or "?", note), function()
             local slot = Slots(s.id)[1]
@@ -731,6 +779,7 @@ local function PreparePost(s, res)
         local at = Slots(s.id, s.var)[1]
         local dur, dep = Duration(price, function(d)
             return C_AuctionHouse.CalculateItemDeposit(ItemLocation:CreateFromBagAndSlot(at[1], at[2]), d, 1) end)
+        if CantPay(s, dep) then return end
         Ready(string.format("POST %s\nat %s %s for %d h, deposit %s%s", StepName(s), label, Money(price), HOURS[dur], dep and Money(dep) or "?", note), function()
             local slot = Slots(s.id, s.var)[1]
             if not slot then return Prepare() end
@@ -1003,8 +1052,6 @@ function ns.SellText(days)
     return string.format(days < 10 and "%.1f days" or "%.0f days", days)
 end
 
-local DEAL = { snipe = true, gap = true, de = true, vendor = true, ending = true }   -- the kinds of deal (step.src)
-
 -- deals the player skipped or took out stay out of the queue until the next full scan (Add on their tab puts them back)
 local function SkipKey(d) return (d.src or "") .. ":" .. d.id .. ":" .. (d.var or "") end
 local function Skipped()
@@ -1029,6 +1076,8 @@ function ns.FindDeals(quiet)
         if name then
             local value = ns.ValueOf(id)
             local real = ns.ResaleValue(id, value)
+            local bad, carry   -- asked only when there is a deal: why not to resell it, and how many more you may carry
+            local function Bad() if bad == nil then bad = ns.NoResale(id) or false end; return bad end
             -- green gear may have random endings: the scan says so (it.v); a scan made before addon 1.11.0 doesn't know
             local blended = it.v ~= nil or (not scan.ends and quality == 2 and (classID == 2 or classID == 4))
             local de = canDE and (classID == 2 or classID == 4) and quality and quality >= 2 and quality <= 4 and Tsm("Destroy", id)
@@ -1063,10 +1112,19 @@ function ns.FindDeals(quiet)
                     -- posted at market (never undercut), it sells only after everything that stays listed below market:
                     -- more than a day of sales there = not a snipe
                     if cap and a.qty > 0 and BelowMarket(it, ladder, value) > cap then enough = false end
-                    if a.qty > 0 and enough and (not best or a.profit > best.profit) then best = a end
+                    if a.qty > 0 and enough and not (use == "snipe" and Bad()) then
+                        carry = carry or ns.CarryRoom(id) or math.huge
+                        if a.qty > carry then   -- unique: only the cheapest, and only when that still pays
+                            a.qty, a.max, a.cost = 1, ladder[1][1], ladder[1][1]
+                            a.profit = f(a.max)
+                            enough = carry >= 1 and a.profit >= (use == "vendor" and vendorMin or math.max(minProfit, a.cost * minRoi))
+                        end
+                        if enough and (not best or a.profit > best.profit) then best = a end
+                    end
                 end
             end
             local g = GapIn(id, Ladder(it.ladder), value, purse, true)
+            if g and (Bad() or g.qty > (ns.CarryRoom(id) or math.huge)) then g = nil end
             local little = g and g.profit < GapLeast()   -- only for the tab, never queued by itself
             if g and not (little and best) and (not best or g.profit > best.profit) then best = g; g.use = "gap" end
             if best then
@@ -1081,6 +1139,9 @@ function ns.FindDeals(quiet)
         end
     end
     local good = ns.EndingDeals(scan, minProfit, minRoi, SellsWell)
+    for i = #good, 1, -1 do
+        if ns.NoResale(good[i].id, true) or good[i].qty > (ns.CarryRoom(good[i].id) or math.huge) then table.remove(good, i) end
+    end
     scan.endingDeals = good   -- plan.ps1 reads them
     for _, d in ipairs(good) do if d.profit >= d.qty * 2 * PerPress() then table.insert(deals, d) end end
     CheckPlanBuys(scan)
@@ -1118,17 +1179,22 @@ function ns.FindDeals(quiet)
     -- taken while the budget lasts (a deal that doesn't fit is passed over for smaller ones)
     table.sort(deals, function(x, y) return x.profit / math.max(1, x.cost) > y.profit / math.max(1, y.cost) end)
     local left, limit, queued, profit = BudgetLeft(), tonumber(st.maxDeals) or 100, 0, 0
-    local skipped = Skipped()
+    local skipped, room, full = Skipped(), ns.BagRoom(true), 0
+    local free = left
     for _, d in ipairs(deals) do
         if queued >= limit then break end
-        if d.cost <= left and not skipped[SkipKey(d)] then
-            table.insert(steps, d)
-            left, queued, profit = left - d.cost, queued + 1, profit + d.profit
+        local need = d.cost + (d.use == "resell" and ns.PostFee(d.id, d.value, d.qty) or 0)
+        if need <= left and not skipped[SkipKey(d)] then
+            local slots = ns.SlotsFor(d.id, d.qty)
+            if slots <= room then
+                table.insert(steps, d)
+                left, room, queued, profit = left - need, room - slots, queued + 1, profit + d.profit
+            else full = full + 1 end
         end
     end
     if not quiet or #deals > 0 then
         Note(string.format("deals in the scan of %s: %d found, %d queued for %s, profit about %s%s.", ns.AgoText(scan.time), #deals, queued,
-            Money(BudgetLeft() - left), Money(profit), canDE and "" or " (no Disenchant on this character: disenchant deals off)"))
+            Money(free - left), Money(profit), (full > 0 and string.format(" (%d left out: no room in your bags)", full) or "") .. (canDE and "" or " (no Disenchant on this character: disenchant deals off)")))
     end
     if T.phase == "idle" then Prepare() end
 end
@@ -1316,7 +1382,11 @@ Prepare = function()
     if T.phase == "job" then return end
     local s = Current()
     if not s then
-        local parked = NumParked()
+        local parked, short, least = NumParked(), Waiting()
+        if short > 0 then
+            return Say(string.format("%d post(s) wait for gold: the smallest fee is %s and you have %s.\nSell something to a merchant%s, then press Next. Skip drops one.",
+                short, Money(least), Money(GetMoney()), parked > 0 and " or collect your mail" or ""), "idle")
+        end
         if parked > 0 then return Say(string.format("Buys done. Go to the mailbox and press Collect all, then come back and press Next: %d post(s) wait for those items.", parked), "idle") end
         return Say("Nothing to do. Press Make a plan.", "idle")
     end
@@ -1361,6 +1431,7 @@ _G["BINDING_NAME_CLICK GreedyGoblinDEButton:LeftButton"] = "Disenchant the next 
 function ns.TradeSkip()
     if T.phase == "job" then return print("Greedy Goblin: wait until the check is done") end
     local s = Current()
+    if not s then s = select(3, Waiting()) end
     if not s then return end
     if T.pending and T.pending.kind == "confirmwait" then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
     T.pending, S.cur = nil, nil
@@ -1489,6 +1560,7 @@ local function FreeSlots()
     end
     return n
 end
+ns.FreeSlots = FreeSlots
 function ns.CollectMail()
     if mail.busy then mail.busy = false; return end   -- the button doubles as Stop
     mail.busy, mail.gold, mail.items, mail.skipped = true, 0, 0, 0

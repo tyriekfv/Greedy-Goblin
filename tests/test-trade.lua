@@ -36,7 +36,7 @@ GreedyGoblinPlan = { made = 1799999000, note = "test plan", budget = 500000, ste
 } }
 
 local ns = M.Load(ADDON, { "Core.lua", "Inventory.lua", "Prices.lua", "Endings.lua", "Professions.lua", "MarketScan.lua", "LiveScan.lua",
-    "AhLog.lua", "Ledger.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Switch.lua", "Commands.lua" })
+    "AhLog.lua", "Ledger.lua", "Limits.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Switch.lua", "Commands.lua" })
 M.Fire("ADDON_LOADED", "GreedyGoblin")
 M.Fire("PLAYER_LOGIN")
 M.Run(1)
@@ -181,7 +181,8 @@ q.steps = { { a = "buy", id = 4306, qty = 30, max = 1500, src = "snipe", use = "
 local savedBudget = ns.budget; ns.budget = 1000000; ns.spent = 0
 M.money = 100000
 ns.TradePrepare(); M.Run(5)
-check("a deal cannot spend gold the plan needs either", ns.trade.text:find("Over budget"), ns.trade.text)
+check("the plan's buy comes before the deal", ns.trade.text:find("BUY 8 x Light Leather"), ns.trade.text)
+check("a deal cannot spend gold the plan needs either", ns.BudgetLeft() == 20000, ns.BudgetLeft())
 ns.budget = savedBudget; M.money = 1000000 - 98100 - 65000
 q.steps = {}; M.bags[0][2] = nil; q.planBudget = 0
 
@@ -608,11 +609,109 @@ ns.TradeCurrent = real; Close()
 M.owned = {}
 
 do
+io.write("as on 2026-12-26: gold gone before posting, bags full of writs\n")
+M.Fire("AUCTION_HOUSE_SHOW"); M.Run(5)
+local scan = GreedyGoblinDB.market.latest
+local items, bags, money, budget, spent, sales = scan.items, M.bags, M.money, ns.budget, ns.spent, GreedyGoblinDB.mySales
+M.bags = { [0] = {}, {}, {}, {}, {} }; M.owned = {}; M.Fire("OWNED_AUCTIONS_UPDATED")
+q.resell, q.cost, q.vendor, q.de, q.gap = {}, {}, {}, {}, {}
+GreedyGoblinDB.mySales = {}
+M.items[8831] = { name = "Purple Lotus", sell = 300, commodity = true }
+M.items[8832] = { name = "Small Herb", sell = 1, commodity = true }
+M.items[18361] = { name = "The Greatest Race of Hunters", sell = 0 }
+M.items[7050] = { name = "Silk Sash", sell = 8137, classID = 4, quality = 2 }
+for id, v in pairs({ [8831] = 414, [8832] = 100, [18361] = 20000, [7050] = 124261 }) do tsm.DBMarket[id] = v end
+for id, v in pairs({ [8831] = 0.7, [8832] = 0.7, [18361] = 0.3, [7050] = 0.035 }) do tsm.DBRegionSaleRate[id] = v end
+for id, v in pairs({ [8831] = 1430, [8832] = 1000, [18361] = 7, [7050] = 0.05 }) do tsm.DBRegionSoldPerDay[id] = v end
+local function Go(...) q.steps = { ... }; ns.trade.phase = "idle"; ns.TradePrepare(); M.Run(8); return ns.trade.text end
+local function Deal(id, qty, max, src) return { a = "buy", id = id, qty = qty, max = max, value = ns.ValueOf(id), src = src or "snipe", use = src == "vendor" and "vendor" or "resell" } end
+M.money, ns.budget, ns.spent = 100000, 90000, 0
+scan.items = { [4306] = { ladder = "900:30,2100:200", q = 230, n = 20, med = 2100 } }
+M.listings[4306] = { { 900, 30 }, { 2100, 200 } }; M.listings[8831] = { { 414, 500 } }; M.listings[8832] = { { 100, 500 } }
+M.bags[0][1], M.bags[0][2] = { 8831, 180 }, { 8832, 20 }
+local lotus, herb = { a = "post", id = 8831, qty = 180, src = "bags" }, { a = "post", id = 8832, qty = 20, src = "bags" }
+check("posts what is in the bags before it buys a deal", Go(Deal(4306, 30, 900), lotus, herb):find("POST 180 x Purple Lotus"), ns.trade.text)
+check("the fee of 180 lotus: 1g8s, like the game", ns.PostFee(8831, 414, 180) == 10800, ns.PostFee(8831, 414, 180))
+M.money = 30000; q.steps = { lotus, herb }
+check("what waits to be posted keeps its fees back", ns.BudgetLeft() == 30000 - 10800 - 12, ns.BudgetLeft())
+
+M.money, M.deposit8 = 4691, 10800
+local cost8 = M.Deposit
+M.Deposit = function(d) return ns.trade.text:find("Small Herb") and 4 or cost8(d) end
+check("a fee of 1g8s with 47s left: goes on with the next post", Go(lotus, herb):find("POST 20 x Small Herb") and lotus.needs == 10800, ns.trade.text)
+local calls = #M.calls
+ns.TradeNext(); M.bags[0][2] = nil; M.Fire("AUCTION_HOUSE_AUCTION_CREATED", 990); M.Run(5)
+check("only the dear one left: says what it needs, nothing is pressed for you", ns.trade.text:find("1 post%(s%) wait for gold: the smallest fee is 10800 and you have 4691") and #M.calls == calls + 1, ns.trade.text)
+M.money = 60000; ns.TradePrepare(); M.Run(5)
+check("gold again: the waiting post is ready", ns.trade.text:find("POST 180 x Purple Lotus") and not lotus.needs, ns.trade.text)
+M.money = 4691; Go(lotus); ns.TradeSkip()
+check("Skip drops a waiting post", #q.steps == 0, #q.steps)
+M.Deposit, M.deposit8 = cost8, 50
+M.money, M.bags[0][1] = 20000, nil
+check("a deal dearer than the free gold is skipped, the queue goes on", Go(Deal(4306, 30, 900)) and #q.steps == 0 and M.Printed("posting fees are kept back"), #q.steps)
+
+M.money, ns.budget = 1000000, 900000
+local function Find() q.steps = {}; ns.FindDeals(true); return q.steps[1] end
+check("a sound deal is still found", (Find() or {}).id == 4306, #q.steps)
+tsm.DBHistorical = { [4306] = 17000 }
+check("a crashing price (20s, usually 1g70s) is no deal", not Find() and #ns.found == 0, #ns.found)
+check("... also when it was queued before", Go(Deal(4306, 30, 900)) and #q.steps == 0 and M.Printed("its price is crashing"), #q.steps)
+tsm.DBHistorical = nil
+scan.items[4306].q = 701
+check("more than a week of sales listed is no deal", not Find() and ns.NoResale(4306):find("far too many"), #q.steps)
+scan.items[4306].q = 230
+
+local function Mail(kind, item, ago, id) table.insert(GreedyGoblinDB.mySales, { kind = kind, item = item, id = id, t = time() - ago * 3600 }) end
+Mail("expired", "Silk Cloth (20)", 10, 4306); Mail("expired", "Silk Cloth (20)", 9, nil)
+check("came back unsold: one round, not bought again", ns.CameBack(4306) == 1 and not Find(), ns.CameBack(4306))
+Mail("sold", "Silk Cloth (5)", 2)
+check("sold since: a deal again", ns.CameBack(4306) == 0 and Find(), ns.CameBack(4306))
+GreedyGoblinDB.mySales = {}; Mail("expired", "Silk Cloth (20)", 24 * 8, 4306)
+check("a week later it is forgotten", ns.CameBack(4306) == 0)
+
+for b = 0, 4 do for i = 1, 16 do M.bags[b][i] = { 6948, 1, true } end end
+check("full bags: nothing is queued", not Find() and #ns.found == 1, #q.steps)
+M.bags[4][16] = nil
+check("one free slot: 30 cloth need two", not Find(), #q.steps)
+M.bags[4][15] = { 8832, 20 }
+q.steps = { { a = "post", id = 8832, qty = 20, src = "bags" } }; ns.FindDeals(true)
+check("a post that leaves the bags makes room", #q.steps == 2, #q.steps)
+M.bags[4][15], M.bags[4][14] = { 6948, 1, true }, nil; q.vendor[2589] = 20
+check("what is bought and still in the mail needs its slot", ns.BagRoom() == 1, ns.BagRoom())
+q.vendor = {}
+M.bags[4][14] = { 6948, 1, true }
+check("no room at the auction house: skipped", Go(Deal(4306, 30, 900)) and #q.steps == 0 and M.Printed("no room in your bags"), #q.steps)
+M.bags = { [0] = {}, {}, {}, {}, {} }
+
+scan.items = { [18361] = { ladder = "4500:4,21000:3", q = 7, n = 7, med = 21000 } }
+local hunt = Find()
+check("unique: only one of four is bought", hunt and hunt.qty == 1 and hunt.cost == 4500, hunt and hunt.qty)
+M.bags[0][1] = { 18361, 1 }
+check("unique: none when you have one", not Find() and ns.CarryRoom(18361) == 0, #q.steps)
+M.bags[0][1] = nil
+C_TooltipInfo = { GetItemByID = function(id) return { lines = { { leftText = "x" }, { leftText = id == 7051 and "Unique (3)" or id == 7052 and "Unique" or "Soulbound" } } } end }
+check("an item newer than the list: its tooltip is read", ns.CarryMax(7051) == 3 and ns.CarryMax(7052) == 1 and ns.CarryMax(7053) == nil)
+C_TooltipInfo = nil
+
+local function Bag(id) for _, e in ipairs(ns.BagPlan()) do if e.id == id then return e end end end
+scan.items = {}
+M.bags[0][1], M.bags[0][2] = { 8831, 180 }, { 7050, 1 }
+check("lotus: posted at first", Bag(8831).act == "post", Bag(8831).act)
+for _, h in ipairs({ 60, 30, 6 }) do Mail("expired", "Purple Lotus (308)", h, 8831) end
+for _, h in ipairs({ 30, 6 }) do Mail("expired", "Silk Sash", h, 7050) end
+check("came back three times, the fees eat the rest: to the merchant", Bag(8831).act == "vendor" and Bag(8831).why:find("came back unsold 3 times"), Bag(8831).why)
+check("gear nobody buys: says so, but never sells it by itself", Bag(7050).act == "none" and Bag(7050).why:find("a merchant pays 8137"), Bag(7050).why)
+for _, id in ipairs({ 8831, 8832, 18361, 7050 }) do tsm.DBMarket[id] = nil; M.listings[id] = nil end
+scan.items, M.bags, M.money, ns.budget, ns.spent, GreedyGoblinDB.mySales = items, bags, money, budget, spent, sales
+q.steps = {}; M.Fire("AUCTION_HOUSE_CLOSED"); M.Run(2)
+end
+
+do
 io.write("gap deals: buy the cheap chunk, post at the next price up\n")
 M.Fire("AUCTION_HOUSE_SHOW"); M.Run(5)
 M.bags[0][2], M.owned, q.resell[4306], q.cost[4306] = nil, {}, nil, nil; M.Fire("OWNED_AUCTIONS_UPDATED")
 local gapScan = GreedyGoblinDB.market.latest; local gapItems = gapScan.items
-local function Gap(ladder) q.steps = {}; gapScan.items = { [4306] = { ladder = ladder, q = 999, n = 20, med = 2000 } }; ns.FindDeals(true)
+local function Gap(ladder) q.steps = {}; gapScan.items = { [4306] = { ladder = ladder, q = 600, n = 20, med = 2000 } }; ns.FindDeals(true)
     return q.steps[1] and q.steps[1].src == "gap" and q.steps[1] or nil end
 local g = Gap("1000:20,1100:20,1600:100,1700:300")
 check("gap: both cheap prices, 40 units, to post at 16s", g and g.qty == 40 and g.max == 1100 and g.value == 1600 and g.use == "resell", g and g.qty)
