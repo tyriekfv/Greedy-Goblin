@@ -134,7 +134,7 @@ C_AuctionHouse = {
     QueryOwnedAuctions = function() end,
     CloseAuctionHouse = function() M.Fire("AUCTION_HOUSE_CLOSED") end,
     GetNumOwnedAuctions = function() return #M.owned end,
-    GetOwnedAuctionInfo = function(i) local o = M.owned[i]; return o and { auctionID = o[1], itemKey = { itemID = o[2] }, quantity = o[3], buyoutAmount = o[4], itemLink = o[5], status = 0 } end,
+    GetOwnedAuctionInfo = function(i) local o = M.owned[i]; return o and { auctionID = o[1], itemKey = { itemID = o[2] }, quantity = o[3], buyoutAmount = o[4], itemLink = o[5], status = o.sold and 1 or 0, timeLeftSeconds = o.left, bidAmount = o.bid, bidder = o.bidder } end,
 }
 M.searches = {}
 M.deposit8 = 50   -- deposit for 8 h; like the game 2 h costs a quarter, 24 h three times that

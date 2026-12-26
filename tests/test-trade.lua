@@ -567,13 +567,13 @@ M.owned = { { 901, 2318, 10, 10000 }, { 902, 4306, 5, 2500 } }
 Open()
 ca.tabs.auctions:Click()
 local rows, before = ca.pages.auctions.list.rows, #M.calls
-check("my auctions: both listed", rows[1].entry and rows[1].entry.auctions[1] == 901 and rows[2].entry.auctions[1] == 902)
-rows[2].cancel:Click()
-check("cancel: the first press only asks", #M.calls == before and rows[2].cancel.label:GetText() == "Sure?")
+check("my auctions: both listed", rows[1].entry and rows[1].entry.auction == 901 and rows[2].entry.auction == 902)
 M.Run(2)
 ns.trade.phase = "idle"
-rows[2].cancel:Click()
-check("cancel: the second press cancels that auction", #M.calls == before + 1 and M.Last()[1] == "CancelAuction" and M.Last()[2] == 902)
+rows[2]:Click()
+check("cancel: picking a line does nothing yet", #M.calls == before)
+ca.pages.auctions.cancel:Click()
+check("cancel: the press cancels that auction", #M.calls == before + 1 and M.Last()[1] == "CancelAuction" and M.Last()[2] == 902)
 table.insert(q.steps, { a = "buy", id = 2589, qty = 1, max = 5, src = "vendor", use = "vendor" })   -- something to show in the window
 ca.tabs.queue:Click()
 check("queue page: the first step is listed", #ns.TradeQueue().steps > 0 and (ca.pages.queue.list.rows[1].entry or nil) == ns.TradeQueue().steps[1])

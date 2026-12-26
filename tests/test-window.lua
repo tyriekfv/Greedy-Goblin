@@ -170,14 +170,48 @@ check("settings: switch", ns.Settings().autoPlan == true)
 ns.Settings().autoPlan = false
 
 io.write("my auctions\n")
-M.owned = { { 71, 7010, 1, 1500 }, { 72, 7010, 1, 1500 }, { 73, 7010, 1, 1600 }, { 74, 4306, 9, 2000 } }
+M.owned = { { 71, 7010, 1, 1500, left = 14400 }, { 72, 7010, 1, 1500, left = 72000 }, { 73, 7010, 1, 1600, left = 1200, bidder = "Someone", bid = 900 },
+    { 74, 4306, 9, 2000, left = 15000 }, { 75, 7010, 1, 1700, left = 3420, sold = true } }
 win.tabs.auctions:Click()
-local al = win.pages.auctions.list
-check("the same item at the same price is one line", #al.data == 3 and al.data[2].qty == 2 and #al.data[2].auctions == 2 and win.pages.auctions.sum:GetText():find("^4 auction"), #al.data)
+local ap = win.pages.auctions
+local al = ap.list
+local function Ids() local t = {}; for i, e in ipairs(al.data) do t[i] = e.auction end; return table.concat(t, " ") end
+check("one line per auction, sold on top, then by name", Ids() == "75 74 71 72 73", Ids())
+check("totals: sold and posted apart, a stack counts in full", ap.sum:GetText():find("1|r sold: 1700 ") and ap.sum:GetText():find("4|r posted: 22600"), ap.sum:GetText())
+check("the time left and Sold", al.rows[1].cells[3]:GetText():find("57m") and al.rows[1].cells[7]:GetText():find("Sold") and al.rows[4].cells[3]:GetText():find("20h"))
+M.owned[6] = { 76, 4306, 2, 3000, left = 2640, sold = true }; ns.TradeRefresh()
+check("a sold stack: the server gives its whole price", al.data[1].auction == 76 and al.data[1].unit == 1500 and ap.sum:GetText():find("2|r sold: 4700 "), ap.sum:GetText())
+M.owned[6] = nil; ns.TradeRefresh()
+ap.heads.unit:Click(); check("a column title sorts", Ids() == "75 71 72 73 74", Ids())
+ap.heads.unit:Click(); check("again: the other way round", Ids() == "75 74 73 71 72", Ids())
+ap.heads.name:Click()
+ap.checks.noBids:Click(); check("hide auctions with bids", Ids() == "75 74 71 72", Ids())
+ap.checks.bids:Click(); check("only with bids: takes the other one off", Ids() == "73", Ids())
+ap.checks.bids:Click(); ap.checks.sold:Click(); check("only sold", Ids() == "75", Ids())
+ap.clear:Click(); check("clear filters", #al.data == 5)
+ap.left:Click(); M.menu["2 to 12 hours"](); check("by time left", Ids() == "74 71", Ids())
+ap.clear:Click()
+ap.text:SetText("SILK"); ap.text._scripts.OnTextChanged(ap.text); check("by name", Ids() == "74", Ids())
+ap.text:SetText(""); ap.text._scripts.OnTextChanged(ap.text)
 calls = #M.calls
-al.rows[2].cancel:Click(); check("cancel asks first", #M.calls == calls and al.rows[2].cancel.label:GetText() == "Sure?")
-al.rows[2].cancel:Click(); check("cancel: exactly one", #M.calls == calls + 1 and M.Last()[2] == 71 and al.data[2].qty == 1)
-al.rows[2].cancel:Click(); al.rows[2].cancel:Click(); check("then the next one", #M.calls == calls + 2 and M.Last()[2] == 72 and #al.data == 2)
+ns.trade.phase = "idle"
+ap.cancel:Click(); check("nothing picked: Cancel does nothing", #M.calls == calls)
+al.rows[1]:Click(); ap.cancel:Click(); check("a sold one can't be picked", #M.calls == calls)
+al.rows[3]:Click(); ap.cancel:Click(); check("one press, one cancel", #M.calls == calls + 1 and M.Last()[1] == "CancelAuction" and M.Last()[2] == 71)
+ap.cancel:Click(); ap.skip:Click(); check("nothing more until the server confirms", #M.calls == calls + 1)
+M.Fire("AUCTION_CANCELED", 71); check("confirmed: off the list, the next one is picked", Ids() == "75 74 72 73" and ap.info:GetText():find("Cancel 1 x"), Ids())
+ap.skip:Click()
+C_AuctionHouse.GetCancelCost = function() return 45 end
+ns.TradeRefresh(); check("skip: the next one, and a bid on it costs a fee", ap.info:GetText():find("fee 45"), ap.info:GetText())
+local gold = M.money; M.money = 10
+ap.cancel:Click(); check("not enough gold for the fee", #M.calls == calls + 1 and ap.info:GetText():find("Not enough"))
+M.money = gold
+ap.cancel:Click(); check("skip: cancels that one", #M.calls == calls + 2 and M.Last()[2] == 73)
+M.Run(10); check("no confirmation: it stays and says so", Ids() == "75 74 72 73" and ap.info:GetText():find("didn't confirm"), ap.info:GetText())
+C_AuctionHouse.GetCancelCost = nil
+for i = 1, 40 do M.owned[i] = { 100 + i, 7010, 1, 1500 + i } end
+ns.TradeRefresh(); al.rows[18]:Click(); ap.skip:Click()
+check("skip scrolls along", al.offset == 1 and al.rows[18].entry.auction == 119, al.offset)
 M.owned = {}
 
 io.write("items the game hasn't loaded\n")

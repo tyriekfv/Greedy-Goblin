@@ -8,7 +8,7 @@
 local _, ns = ...
 local GetItemInfo = ns.GetItemInfo
 local ui, Money = ns.ui, ns.Money
-local C, W, Box, Text, FlatButton, List, Input, Page = ui.C, ui.W, ui.Box, ui.Text, ui.FlatButton, ui.List, ui.Input, ui.Page
+local C, W, Box, Text, FlatButton, List, Input, Page, Menu, QualityColor = ui.C, ui.W, ui.Box, ui.Text, ui.FlatButton, ui.List, ui.Input, ui.Page, ui.Menu, ui.QualityColor
 local GREEN, RED, GREY = "|cff5fd38d", "|cffff8a65", "|cffaaaaaa"
 
 local PART = 500            -- results loaded per search; "Load more" gets as many again
@@ -357,9 +357,6 @@ end
 ---------------------------------------------------------------------------
 local function Short(b, text, on) b.label:SetText(text); b.on = on; b.fill:SetColorTexture(unpack(on and C.hover or C.btn)) end
 local function Again() if B.searched and ns.ahOpen then Search() else B.rows = nil; Redraw() end end   -- a filter of the server changed
-local function Menu(owner, fill)
-    if MenuUtil and MenuUtil.CreateContextMenu then MenuUtil.CreateContextMenu(owner, function(_, root) fill(root) end) end
-end
 
 local function CategoryMenu(root)
     local f = B.f
@@ -385,7 +382,6 @@ local function ClassMenu(root)
     root:CreateRadio("Any class", function() return not B.f.class end, function() B.f.class = nil; Again() end)
     for _, c in ipairs(CLASSES) do root:CreateRadio(ClassName(c), function() return B.f.class == c end, function() B.f.class = c; Again() end) end
 end
-local function QualityColor(q) return q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q] and ITEM_QUALITY_COLORS[q].hex or "|cffffffff" end
 local function QualityMenu(root)
     for q = 0, 5 do
         root:CreateCheckbox(QualityColor(q) .. QUALITY[q] .. "|r", function() return B.f.quality[q] == true end,
@@ -489,19 +485,11 @@ local function CreateBrowse(w)
     end, 10)
     p.list.head:SetPoint("TOPLEFT", 0, 0)
     for _, r in ipairs(p.list.rows) do r:SetScript("OnClick", function(self) if self.entry and ns.ahOpen then Open(self.entry) end end) end
-    p.heads = {}
-    local x = 30
-    for _, col in ipairs(COLS) do
-        local h = CreateFrame("Button", nil, p.list.head)      -- click a column title: sort by it, again: the other way round
-        h:SetPoint("LEFT", x, 0)
-        h:SetSize(col[2], 18)
-        h:SetScript("OnClick", function()
-            B.sort, B.down = col[4], B.sort == col[4] and not B.down
-            B.rows, p.list.offset = nil, 0
-            Redraw()
-        end)
-        p.heads[col[4]], x = h, x + col[2]
-    end
+    p.heads = p.list.Heads(function(key)      -- click a column title: sort by it, again: the other way round
+        B.sort, B.down = key, B.sort == key and not B.down
+        B.rows, p.list.offset = nil, 0
+        Redraw()
+    end)
 
     -- the opened item
     local bar = Box(p, C.card, W - 24, 30)
