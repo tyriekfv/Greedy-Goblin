@@ -8,6 +8,7 @@ An auction house addon for World of Warcraft Forever: finds deals, plans what to
 - **Deals** - snipes, gap flips, good endings, disenchant, to merchant: a tab each
 - **My bags** - what is worth posting, what a merchant pays more for, what you keep
 - **Crafting** - what each recipe of all your characters really earns: materials priced listing by listing, income at the realm's market value after the cut, how fast it sells, how many are worth making. Cooking, first aid and the like too, all together or one profession at a time
+- **Skill-up** - the cheapest way to a higher skill for any profession of any character: what to craft at each level, what it costs after selling the results, which new recipes and patterns pay for themselves
 - **My auctions, Sales, Prices, Settings**
 - **Sale popup** - tells you when an auction sells, with the price after the cut
 - **Quick check** - between two full scans, looks up the best 80 items again, live
@@ -32,4 +33,4 @@ Double-click `install-app.cmd` (needs the .NET 8 SDK; the app has no other parts
 
 ## Development
 
-`addon/GreedyGoblin` is the addon; `Core.lua` lists what each file does. Tests run in a fake game client: `pip install lupa`, then `python tests/run-tests.py`. Raise `## Version` in the `.toc` with every change. `desktop` is the app: `Report.cs` works out the numbers by the same rules as `Pages.lua`, `dashboard.html` is the page; `python tests/test-desktop.py` checks it after `dotnet build desktop -c Release`.
+`addon/GreedyGoblin/Recipes.lua` is made by `tools/recipes.py` from the game's tables and [Recipe Registry](THIRD-PARTY.md). `addon/GreedyGoblin` is the addon; `Core.lua` lists what each file does. Tests run in a fake game client: `pip install lupa`, then `python tests/run-tests.py`. Raise `## Version` in the `.toc` with every change. `desktop` is the app: `Report.cs` works out the numbers by the same rules as `Pages.lua`, `dashboard.html` is the page; `python tests/test-desktop.py` checks it after `dotnet build desktop -c Release`.

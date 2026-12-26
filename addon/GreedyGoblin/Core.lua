@@ -18,6 +18,9 @@
 --   UI.lua           save, status, minimap icon
 --   AHFrame.lua      the window: sidebar, trade queue, my auctions; at the AH in place of the game's
 --   Pages.lua        the other tabs: dashboard, deals, my bags, sales, prices, settings
+--   Crafting.lua     the Crafting tab: what a craft of any of your characters really earns
+--   Recipes.lua      every recipe with its skill levels (made by tools/recipes.py)
+--   Skillup.lua      the Skill-up tab: the cheapest way to a higher skill
 --   Browse.lua       the Browse tab: search the auction house with filters and buy by hand
 --   Alerts.lua       a popup when an auction sells
 --   BagMarks.lua     AH / V / DE letters on the items in the bags

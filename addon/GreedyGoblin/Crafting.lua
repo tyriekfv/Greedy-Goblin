@@ -124,7 +124,7 @@ end
 -- What a craft brings
 ---------------------------------------------------------------------------
 -- { use = "ah" | "vendor" | "de", net, each, sells (days), perDay } for qty of an item; nil: not known (yet)
-local function Income(id, qty)
+local function Income(id, qty, noAuction)
     local name, _, quality, _, _, _, _, _, _, _, sell, class, _, bind = GetItemInfo(id)
     if not name then return nil end
     sell = sell or 0
@@ -133,7 +133,7 @@ local function Income(id, qty)
         local de = Tsm("Destroy", id)
         if de and de * (1 - ns.AH_CUT) * qty > (best and best.net or 0) then best = { use = "de", net = de * (1 - ns.AH_CUT) * qty, each = de, sells = 0 } end
     end
-    local market = bind ~= 1 and ns.ValueOf(id)
+    local market = bind ~= 1 and not noAuction and ns.ValueOf(id)
     if market then
         local m = Latest()
         local it = m and time() - (m.time or 0) < FRESH and m.items[id] or nil
@@ -149,6 +149,10 @@ local function Income(id, qty)
     end
     return best
 end
+
+-- for the skill-up plan (Skillup.lua)
+function ns.Material(id, qty) return Get(id, qty, Makers(), 1, {}) end
+ns.CraftIncome, ns.OwnedByAll = Income, Owned
 
 -- one recipe, n times: { r, n, id, parts, cost, income, profit, margin (%), good }. cost / income nil: not known
 function ns.CraftValue(r, n, makers)

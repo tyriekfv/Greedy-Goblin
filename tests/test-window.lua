@@ -8,7 +8,7 @@ local function check(name, cond, info)
     else failed = failed + 1; io.write("  FAIL  ", name, info ~= nil and ("  (" .. tostring(info) .. ")") or "", "\n") end
 end
 local FILES = { "Core.lua", "Inventory.lua", "Prices.lua", "Endings.lua", "Professions.lua", "MarketScan.lua", "LiveScan.lua", "AhLog.lua",
-    "Ledger.lua", "Plan.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Crafting.lua", "Browse.lua", "Alerts.lua", "BagMarks.lua", "Tooltip.lua", "Switch.lua", "Commands.lua" }
+    "Ledger.lua", "Plan.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Crafting.lua", "Recipes.lua", "Skillup.lua", "Browse.lua", "Alerts.lua", "BagMarks.lua", "Tooltip.lua", "Switch.lua", "Commands.lua" }
 local DIR = "addon/GreedyGoblin"
 
 M.items[2589] = { name = "Linen Cloth", sell = 13, commodity = true }
@@ -111,7 +111,7 @@ end
 check("all " .. #ns.tabList .. " tabs open", ok, bad)
 local order = {}
 for _, t in ipairs(ns.tabList) do order[#order + 1] = t.key end
-check("order", table.concat(order, " ") == "home queue browse snipe gap ending de vendor bags auctions sales crafting prices settings", table.concat(order, " "))
+check("order", table.concat(order, " ") == "home queue browse snipe gap ending de vendor bags auctions sales crafting skillup prices settings", table.concat(order, " "))
 win.tabs.snipe:Click()
 local r = win.pages.snipe.list.rows[1]
 check("snipes tab: the writ, already queued", r.entry and r.entry.id == 7010 and r.add.label:GetText() == "Queued", r.add.label:GetText())
