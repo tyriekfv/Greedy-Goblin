@@ -83,12 +83,17 @@ local function ProfessionLines()
     return lines
 end
 
-local function FinishUpdate(scanned)
+local tried = {}   -- profession = when it was last opened from here
+local function FinishUpdate(scanned, missed)
     ns.updating = false
     pcall(ns.ScanInventory)
     pcall(ns.RefreshPrices)
     print(string.format("|cff33ff99Greedy Goblin|r update done: %d profession(s) scanned.", scanned))
-    print("Bank / AH prices: open the bank and do an Auctionator scan yourself if they are stale.")
+    if missed and #missed > 0 then
+        -- the game may open only one per click: the next press starts with these
+        print("The game didn't open: " .. table.concat(missed, ", ") .. ". Press again, or open them yourself: they are read then.")
+        return
+    end
     StaticPopup_Show("GREEDYGOBLIN_SAVE")
 end
 
@@ -100,9 +105,19 @@ function ns.UpdateAll()
         return print("Greedy Goblin: this client can't open professions from an addon - open them by hand")
     end
     local queue = ProfessionLines()
+    -- never read, or longest ago, first
+    local function Age(p)
+        local known = Char().professions[p.name]
+        return math.max(known and known.scanned or 0, tried[p.name] or 0)
+    end
+    table.sort(queue, function(a, b)
+        local x, y = Age(a), Age(b)
+        if x ~= y then return x < y end
+        return a.line < b.line
+    end)
     if #queue == 0 then FinishUpdate(0) return end
     ns.updating = true
-    local scanned, i = 0, 0
+    local scanned, i, missed = 0, 0, {}
 
     local function Next()
         i = i + 1
@@ -110,20 +125,21 @@ function ns.UpdateAll()
         local p = queue[i]
         if not p then
             if T.CloseTradeSkill then pcall(T.CloseTradeSkill) end
-            return FinishUpdate(scanned)
+            return FinishUpdate(scanned, missed)
         end
-        if not pcall(T.OpenTradeSkill, p.line) then return Next() end
-        local tries = 0
+        if not pcall(T.OpenTradeSkill, p.line) then table.insert(missed, p.name) return Next() end
+        local tries, opened = 0, false
         local function Wait()
             tries = tries + 1
             local base = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
-            local ready = base and (base.professionID == p.line or base.professionName == p.name)
-                and #(T.GetAllRecipeIDs() or {}) > 0
+            opened = opened or base and (base.professionID == p.line or base.professionName == p.name) or false
+            local ready = opened and #(T.GetAllRecipeIDs() or {}) > 0
             if ready then
                 local ok, res = pcall(ScanModern)
                 if ok and res then scanned = scanned + 1 end
             end
             if ready or tries >= 16 then -- ~4 s max per profession (gathering ones have no recipes)
+                if opened then tried[p.name] = time() else table.insert(missed, p.name) end
                 if T.CloseTradeSkill then pcall(T.CloseTradeSkill) end
                 C_Timer.After(0.3, Next)
             else
@@ -137,14 +153,80 @@ function ns.UpdateAll()
 end
 
 -- a profession window was opened (the game's or another addon's), or a recipe learned: read it along
-local lastRead, lastProf = 0, nil
-local function ReadAlong()
+local lastRead, lastProf, waiting = 0, nil, false
+local function ReadAlong(tries)
     local T = C_TradeSkillUI
-    if ns.updating or not T or (T.IsTradeSkillReady and not T.IsTradeSkillReady()) then return end
+    if ns.updating or not T then return end
+    -- the window opens before its recipes are there: look again shortly
+    local function Later()
+        tries = (tries or 0) + 1
+        if waiting or tries > 6 then return end
+        waiting = true
+        C_Timer.After(0.5, function() waiting = false; ReadAlong(tries) end)
+    end
+    if T.IsTradeSkillReady and not T.IsTradeSkillReady() or T.IsDataSourceChanging and T.IsDataSourceChanging() then return Later() end
     local base = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
     local prof = base and base.professionName
     if prof == lastProf and GetTime() - lastRead < 5 then return end   -- the list also changes after every craft
-    lastRead, lastProf = GetTime(), prof
-    pcall(ScanModern, true)
+    if #(T.GetAllRecipeIDs() or {}) == 0 then return Later() end
+    local ok, read = pcall(ScanModern, true)
+    if ok and read then lastRead, lastProf = GetTime(), prof end
 end
 for _, e in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE" }) do ns.On(e, function() ns.Soon(ReadAlong) end) end
+
+---------------------------------------------------------------------------
+-- Professions not read here yet: TSM remembers the recipes of every character it saw (without skill colours and headings).
+-- Reading the profession window replaces this.
+---------------------------------------------------------------------------
+local function FillFromTSM()
+    local db = TradeSkillMasterDB
+    if type(db) ~= "table" then return end
+    local function Same(key, player) return key == player or key == player:match("^%S+") end   -- TSM adds the last name
+    -- this character's faction and realm, the way TSM names them
+    local here, ranks = nil, {}
+    for key, list in pairs(db) do
+        local player, scope = tostring(key):match("^s@(.-) %- (%a+ %- .+)@internalData@playerProfessions$")
+        if player and type(list) == "table" then
+            ranks[scope] = ranks[scope] or {}
+            ranks[scope][player] = list
+            if Same((ns.charKey:match("^[^-]+")), player) then here = scope end
+        end
+    end
+    local crafts = here and db["f@" .. here .. "@internalData@crafts"]
+    if type(crafts) ~= "table" then return end
+    local found = {}
+    for key, c in pairs(crafts) do
+        local id, output = tonumber(tostring(key):match("^c:(%d+)$")), tonumber(tostring(c.itemString):match("^i:(%d+)"))
+        if id and output and c.profession and c.name then
+            local r = { id = id, name = c.name, output = output, minMade = c.numResult or 1, maxMade = c.numResult or 1, reagents = {} }
+            for m, qty in pairs(c.mats or {}) do
+                local item = tonumber(tostring(m):match("^i:(%d+)"))
+                if not item then r = nil break end
+                table.insert(r.reagents, { id = item, qty = qty })
+            end
+            if r then
+                table.sort(r.reagents, function(a, b) return a.id < b.id end)
+                for player in pairs(c.players or {}) do
+                    found[player] = found[player] or {}
+                    found[player][c.profession] = found[player][c.profession] or {}
+                    table.insert(found[player][c.profession], r)
+                end
+            end
+        end
+    end
+    for key, char in pairs(GreedyGoblinDB.chars) do
+        char.professions = char.professions or {}
+        for player, profs in pairs(found) do
+            if Same((key:match("^[^-]+")), player) then
+                for prof, recipes in pairs(profs) do
+                    local old, rank = char.professions[prof], ranks[here][player] and ranks[here][player][prof] or {}
+                    if not old or old.from == "TSM" then
+                        table.sort(recipes, function(a, b) return a.id < b.id end)
+                        char.professions[prof] = { rank = rank.level, maxRank = rank.maxLevel, recipes = recipes, scanned = 0, from = "TSM" }
+                    end
+                end
+            end
+        end
+    end
+end
+ns.On("PLAYER_LOGIN", function() pcall(FillFromTSM) end)

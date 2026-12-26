@@ -174,6 +174,53 @@ GreedyGoblinDB.chars.Buyer.professions = { Tailoring = { scanned = 1, recipes = 
 p.by:Click(); M.Run(25); p.Refresh()
 check("two crafters: headings say whose", p.view == "group" and Rows() == 6 and p.list.data[1].group:find(": "), p.list.data[1].group)
 GreedyGoblinDB.chars.Buyer = nil; ns.charKey = me; p.clear:Click()
+io.write("one profession at a time\n")
+p.tabRecipe:Click()
+local real = ns.Char().professions
+real.Cooking = { rank = 225, maxRank = 300, scanned = time(), recipes = { { id = 301, name = "Stew", output = 8, reagents = { { id = 1, qty = 1 } }, minMade = 1, maxMade = 1 } } }
+M.Run(25); p.Refresh()
+check("all professions: headings say which", Rows() == 6 and p.pick.label:GetText() == "All professions" and p.list.data[1].group == "Cooking" and p.list.data[3].group == "Tailoring - Reagents", p.list.data[3].group)
+p.pick:Click(); check("the menu lists them with their number", M.menu["Cooking (1)"] and M.menu["Tailoring (5)"] and M.menu["All professions (6)"])
+M.menu["Cooking (1)"](); check("cooking only", Rows() == 1 and p.pick.label:GetText() == "Cooking" and p.title:GetText():find("Stew") and p.skill:GetText():find("Cooking"), Rows())
+GreedyGoblinDB.chars.Alt = { bags = {}, bank = {}, professions = { Tailoring = { rank = 10, scanned = 1, recipes = { R[102] } } } }
+for _ = 1, 3 do if p.who ~= "Alt" then p.char:Click() end end
+check("a character without it: all of that character's, shared recipes too", p.who == "Alt" and p.prof == false and #ns.CraftList(1, "profit", false, "Alt") >= 0 and select(2, ns.CraftList(1, "profit", false, "Alt")) == 1)
+p.who = false; ns.charKey = "Nobody"; GreedyGoblinDB.chars.Nobody = { professions = {}, bags = {}, bank = {} }
+local whose; for _, x in ipairs((ns.CraftList(1, "profit"))) do if x.r.id == 102 then whose = x.who end end
+check("known by two: the better skilled one makes it", whose == me, whose)
+GreedyGoblinDB.chars.Alt, GreedyGoblinDB.chars.Nobody, ns.charKey = nil, nil, me
+io.write("reading all of them\n")
+local open, ready, calls = "Tailoring", false, 0
+local T = C_TradeSkillUI
+T.GetBaseProfessionInfo = function() return { professionName = open, skillLevel = 50, maxSkillLevel = 75 } end
+local ids = T.GetAllRecipeIDs
+T.GetAllRecipeIDs = function() return ready and ids() or {} end
+open = "First Aid"; M.Run(10); M.Fire("TRADE_SKILL_SHOW"); M.Run(0.6)
+check("window open, recipes not there yet", not real["First Aid"])
+ready = true; M.Run(1)
+check("read as soon as they are, without another event", real["First Aid"] and #real["First Aid"].recipes == 7)
+real["First Aid"] = nil
+GetProfessions = function() return 1, nil, nil, 4, 5, 6 end
+local lines = { [1] = { "Tailoring", 197 }, [4] = { "Fishing", 356 }, [5] = { "Cooking", 185 }, [6] = { "First Aid", 129 } }
+GetProfessionInfo = function(i) return lines[i][1], 0, 1, 75, 0, 0, lines[i][2] end
+T.OpenTradeSkill = function(line) calls = calls + 1; if calls == 1 then for _, l in pairs(lines) do if l[2] == line then open = l[1] end end end end
+T.CloseTradeSkill = function() open = "" end
+ns.UpdateAll(); M.Run(30)
+check("the game opens only one per press: the one never read comes first, the rest is named", real["First Aid"] and M.Printed("didn't open: .*Cooking"), calls)
+calls = 0; real.Cooking.scanned = 1; real.Tailoring.scanned = time() + 5; ns.UpdateAll(); M.Run(30)
+check("the next press reads the next one", #real.Cooking.recipes == 7)
+io.write("from TSM\n")
+local function Craft(prof, who) return { profession = prof, name = "R", itemString = "i:4", numResult = 2, mats = { ["i:2"] = 3, ["i:1"] = 1 }, players = who } end
+local first = me:match("^[^-]+")
+TradeSkillMasterDB = {
+    ["s@" .. first .. " Lastname - Alliance - Normal@internalData@playerProfessions"] = { Poisons = { level = 5, maxLevel = 75 } },
+    ["f@Alliance - Normal@internalData@crafts"] = { ["c:900"] = Craft("Poisons", { [first .. " Lastname"] = {} }), ["c:901"] = Craft("Cooking", { [first .. " Lastname"] = {} }), ["c:902"] = Craft("Cooking", { ["Stranger X"] = {} }) },
+    ["f@Horde - Hardcore@internalData@crafts"] = { ["c:903"] = Craft("Alchemy", { [first .. " Lastname"] = {} }) } }
+M.Fire("PLAYER_LOGIN"); M.Run(1)
+real = ns.Char().professions
+local x = real.Poisons
+check("a profession not read yet comes from TSM", x and x.rank == 5 and x.recipes[1].output == 4 and x.recipes[1].reagents[1].id == 1 and x.recipes[1].maxMade == 2)
+check("what was read stays, other realms and strangers are left out", #real.Cooking.recipes == 7 and not real.Alchemy)
 ns.Char().professions = {}; p.Refresh()
 M.Run(25); p.Refresh()
 check("no recipes known: says what to do", #p.list.data == 0 and p.list.empty:GetText():find("profession window"))

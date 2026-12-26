@@ -33,16 +33,24 @@ end
 ---------------------------------------------------------------------------
 local function Made(r) return ((r.minMade or 1) + (r.maxMade or r.minMade or 1)) / 2 end
 
--- the recipes of all your characters, each once: { { r, who } }. The character you play comes first, then by name
-local function Known()
-    local names, out, seen = {}, {}, {}
-    for name in pairs(GreedyGoblinDB.chars or {}) do table.insert(names, name) end
-    table.sort(names, function(a, b) if (a == ns.charKey) ~= (b == ns.charKey) then return a == ns.charKey end return a < b end)
-    for _, name in ipairs(names) do
-        for _, p in pairs(GreedyGoblinDB.chars[name].professions or {}) do
-            for _, r in ipairs(p.recipes or {}) do
-                if r.output and #r.reagents > 0 and not seen[r.id] then seen[r.id] = true; table.insert(out, { r = r, who = name }) end
-            end
+-- the recipes of all your characters, each once: { { r, who, prof } }. The character you play comes first, then the higher skill.
+-- only: just this character's
+local function Known(only)
+    local books, out, seen = {}, {}, {}
+    for name, c in pairs(GreedyGoblinDB.chars or {}) do
+        if not only or name == only then
+            for prof, p in pairs(c.professions or {}) do table.insert(books, { who = name, prof = prof, rank = p.rank or 0, recipes = p.recipes or {} }) end
+        end
+    end
+    table.sort(books, function(a, b)
+        if (a.who == ns.charKey) ~= (b.who == ns.charKey) then return a.who == ns.charKey end
+        if a.rank ~= b.rank then return a.rank > b.rank end
+        if a.who ~= b.who then return a.who < b.who end
+        return a.prof < b.prof
+    end)
+    for _, book in ipairs(books) do
+        for _, r in ipairs(book.recipes) do
+            if r.output and #r.reagents > 0 and not seen[r.id] then seen[r.id] = true; table.insert(out, { r = r, who = book.who, prof = book.prof }) end
         end
     end
     return out
@@ -174,14 +182,14 @@ function ns.CraftMost(r)
 end
 
 -- every known recipe of your characters that makes something to sell. sort: "profit" | "margin"; onlyGood: only what pays and sells;
--- who: only this character's
-function ns.CraftList(n, sort, onlyGood, who)
+-- who: only this character's; prof: only this profession
+function ns.CraftList(n, sort, onlyGood, who, prof)
     local makers, out, known = Makers(), {}, 0
-    for _, k in ipairs(Known()) do
-        if not who or k.who == who then
+    for _, k in ipairs(Known(who)) do
+        if not prof or k.prof == prof then
             known = known + 1
             local e = ns.CraftValue(k.r, n, makers)
-            e.who = k.who
+            e.who, e.prof = k.who, k.prof
             if e.good or not onlyGood then table.insert(out, e) end
         end
     end
@@ -353,7 +361,7 @@ local function CreateCrafting(w)
     local p = Page(w)
     page = p
     p.n, p.view, p.good, p.loaded, p.mostN, p.msg, p.mostFor, p.sel, p.shown, p.side = 1, "group", false, 0, 0, false, false, false, false, "recipe"
-    p.closed, p.mine, p.who = {}, {}, false
+    p.closed, p.mine, p.who, p.prof = {}, {}, false, false
 
     -- left: the recipes
     local left = CreateFrame("Frame", nil, p)
@@ -368,15 +376,35 @@ local function CreateCrafting(w)
         "Good ones sell within three days and earn at least the least profit compared to the cost (Settings, normally 15%).", false, "Which recipes")
     p.only:SetPoint("TOPLEFT", 218, -2)
     p.char = FlatButton(left, "", 108, 22, function()
-        local names, seen, at = {}, {}, 0
-        for _, k in ipairs(Known()) do if not seen[k.who] then seen[k.who] = true; table.insert(names, k.who); if k.who == p.who then at = #names end end end
+        local names, at = {}, 0
+        for name, c in pairs(GreedyGoblinDB.chars or {}) do if next(c.professions or {}) then table.insert(names, name) end end
+        table.sort(names)
+        for i, name in ipairs(names) do if name == p.who then at = i end end
         p.who = names[at + 1] or false
+        local has = false
+        for _, k in ipairs(Known(p.who or nil)) do has = has or k.prof == p.prof end
+        if not has then p.prof = false end
         p.list.offset = 0
         p.Refresh()
     end, "Whose recipes. A character's recipes are known after its profession window was open once.", false, "Character")
     p.char:SetPoint("TOPLEFT", 332, -2)
-    p.sum = Text(left, "GameFontDisableSmall", 262)
-    p.sum:SetPoint("TOPLEFT", 4, -31)
+    p.pick = FlatButton(left, "", 214, 20, function(self)
+        if not (MenuUtil and MenuUtil.CreateContextMenu) then return end
+        local count, names, all = {}, {}, 0
+        for _, k in ipairs(Known(p.who or nil)) do
+            if not count[k.prof] then count[k.prof] = 0; table.insert(names, k.prof) end
+            count[k.prof], all = count[k.prof] + 1, all + 1
+        end
+        table.sort(names)
+        MenuUtil.CreateContextMenu(self, function(_, root)
+            local function Add(label, prof) root:CreateRadio(label, function() return p.prof == prof end, function() p.prof = prof; p.sel = false; p.list.offset = 0; p.Refresh() end) end
+            Add(string.format("All professions (%d)", all), false)
+            for _, name in ipairs(names) do Add(string.format("%s (%d)", name, count[name]), name) end
+        end)
+    end, "Shows one profession only, cooking and first aid too.", false, "Profession")
+    p.pick:SetPoint("TOPLEFT", 0, -26)
+    p.sum = Text(left, "GameFontDisableSmall", 218)
+    p.sum:SetPoint("TOPLEFT", 222, -31)
 
     p.list = List(left, { { "Recipe", 212 }, { "Profit", 80, "RIGHT" }, { "Margin", 54, "RIGHT" }, { "Sells in", 64, "RIGHT" } }, function(r, e)
         local c = r.cells
@@ -530,7 +558,7 @@ local function CreateCrafting(w)
         if e then p.icon:Show() else p.icon:Hide() end
         p.title:SetText(e and (p.n > 1 and p.n .. " x " or "") .. e.r.name or "")
         local s = e and SKILL[e.r.difficulty]
-        p.skill:SetText(e and Who(e.who) .. (s and ": " .. s[1] .. s[2] .. "|r" or "") or "")
+        p.skill:SetText(e and Who(e.who) .. ", " .. e.prof .. (s and ": " .. s[1] .. s[2] .. "|r" or "") or "")
         local _, makerOf = Makers()
         for i, r in ipairs(p.mats) do
             local g = e and e.parts[i]
@@ -605,24 +633,29 @@ local function CreateCrafting(w)
         local newest = 0
         for _, c in pairs(GreedyGoblinDB.chars or {}) do for _, x in pairs(c.professions or {}) do newest = math.max(newest, x.scanned or 0) end end
         local sort = p.view == "margin" and "margin" or "profit"
-        local now = table.concat({ p.n, tostring(p.who), sort, tostring(p.good), m and m.time or 0, newest, math.floor(GetTime() / 20), tostring(ns.quick == nil), p.loaded or 0 }, "|")
-        if now ~= stamp then cache, stamp = { ns.CraftList(p.n, sort, p.good, p.who or nil) }, now end
+        local now = table.concat({ p.n, tostring(p.who), tostring(p.prof), sort, tostring(p.good), m and m.time or 0, newest, math.floor(GetTime() / 20), tostring(ns.quick == nil), p.loaded or 0 }, "|")
+        if now ~= stamp then cache, stamp = { ns.CraftList(p.n, sort, p.good, p.who or nil, p.prof or nil) }, now end
         local all, known = cache[1], cache[2]
         local find = (p.search:GetText() or ""):lower()
         local rows, groups, names, e = {}, {}, {}, nil
-        local first, several = nil, false
-        for _, x in ipairs(all) do first = first or x.who; several = several or x.who ~= first end
+        local first, several, mixed = all[1], false, false
+        for _, x in ipairs(all) do several, mixed = several or x.who ~= first.who, mixed or x.prof ~= first.prof end
         for _, x in ipairs(all) do
             if x.r.id == p.sel then e = x end
             if Short(x.r.name, find) then
                 if p.view == "group" then
-                    local g = (several and Who(x.who) .. ": " or "") .. (x.r.group or "Recipes")
-                    if not groups[g] then groups[g] = { at = x.r.groupAt or 999 }; table.insert(names, g) end
+                    local head = (several and Who(x.who) .. ": " or "") .. (mixed and x.prof or "")
+                    local g = head .. (mixed and (x.r.group and x.r.group ~= x.prof and " - " .. x.r.group or "") or x.r.group or x.prof)
+                    if not groups[g] then groups[g] = { at = x.r.groupAt or 999, head = head }; table.insert(names, g) end
                     table.insert(groups[g], x)
                 else table.insert(rows, x) end
             end
         end
-        table.sort(names, function(a, b) if groups[a].at ~= groups[b].at then return groups[a].at < groups[b].at end return a < b end)
+        table.sort(names, function(a, b)
+            if groups[a].head ~= groups[b].head then return groups[a].head < groups[b].head end
+            if groups[a].at ~= groups[b].at then return groups[a].at < groups[b].at end
+            return a < b
+        end)
         for _, g in ipairs(names) do
             table.insert(rows, { group = g })
             if not p.closed[g] or find ~= "" then for _, x in ipairs(groups[g]) do table.insert(rows, x) end end
@@ -631,6 +664,9 @@ local function CreateCrafting(w)
         p.sel, p.shown = e and e.r.id or false, e or false
         p.only.label:SetText(p.good and "Good ones only" or "All recipes")
         p.by.label:SetText(VIEWS[p.view])
+        p.pick.label:SetText(p.prof or "All professions")
+        p.pick.on = p.prof ~= false
+        p.pick.fill:SetColorTexture(unpack(p.pick.on and C.hover or C.btn))
         p.char.label:SetText(p.who and Who(p.who) or "Everyone")
         local old = not m or time() - (m.time or 0) >= FRESH
         p.sum:SetText(known == 0 and "" or string.format("%d recipes, scan %s%s", known, ns.AgoText(m and m.time), old and RED .. " (old)|r" or ""))
