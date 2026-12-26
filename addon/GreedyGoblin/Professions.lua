@@ -229,4 +229,25 @@ local function FillFromTSM()
         end
     end
 end
+-- the game's headings for recipes that came without one: from another character's reading, or from the game when it tells
+function ns.FillHeadings()
+    local T, known, missing = C_TradeSkillUI, {}, {}
+    for _, c in pairs(GreedyGoblinDB.chars or {}) do
+        for _, p in pairs(c.professions or {}) do
+            for _, r in ipairs(p.recipes or {}) do
+                if r.group then known[r.id] = r else table.insert(missing, r) end
+            end
+        end
+    end
+    for _, r in ipairs(missing) do
+        local from = known[r.id]
+        if from then r.group, r.groupAt = from.group, from.groupAt
+        elseif T and T.GetRecipeInfo and T.GetCategoryInfo then
+            local ok, info = pcall(T.GetRecipeInfo, r.id)
+            local cat = ok and type(info) == "table" and info.categoryID
+            local fine, c = pcall(T.GetCategoryInfo, cat or 0)
+            if cat and fine and type(c) == "table" and c.name and c.name ~= "" then r.group, r.groupAt = c.name, c.uiOrder end
+        end
+    end
+end
 ns.On("PLAYER_LOGIN", function() pcall(FillFromTSM) end)

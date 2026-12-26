@@ -140,8 +140,10 @@ check("opens", ok, err)
 local p = win.pages.crafting
 local function Rows() local n = 0; for _, x in ipairs(p.list.data) do if x.r then n = n + 1 end end; return n end
 local function Pick(id) for _, r in ipairs(p.list.rows) do if type(r.entry) == "table" and r.entry.r and r.entry.r.id == id then r:Click() return end end end
-check("shows the recipes under the game's headings", Rows() == 5 and p.list.data[1].group == "Reagents" and p.list.data[2].r.id == 101 and p.list.data[3].group == "Things", Rows())
-p.list.rows[3]:Click(); check("a heading folds", Rows() == 1, Rows()); p.list.rows[3]:Click()
+check("shows the recipes under the game's headings", Rows() == 5 and p.list.data[1].label == "Tailoring (5)" and p.list.data[2].label == "Reagents" and p.list.data[3].r.id == 101 and p.list.data[4].label == "Things", Rows())
+check("a heading has no numbers, a recipe has no heading", p.list.rows[2].heading:GetText():find("Reagents") and p.list.rows[2].cells[1]:GetText() == "" and p.list.rows[3].cells[1]:GetText():find("Bolt"))
+p.list.rows[4]:Click(); check("a category folds", Rows() == 1, Rows()); p.list.rows[4]:Click()
+p.list.rows[1]:Click(); check("a profession folds", Rows() == 0 and #p.list.data == 1, Rows()); p.list.rows[1]:Click(); check("and opens again", Rows() == 5)
 p.search:SetText("ba"); p.Refresh(); check("search", Rows() == 1 and p.title:GetText() ~= "", Rows()); p.search:SetText(""); p.Refresh()
 Pick(102); check("a click picks a recipe", p.title:GetText() == "Bag", p.title:GetText())
 p.plus:Click(); check("+: two crafts", p.n == 2 and p.title:GetText() == "2 x Bag", p.title:GetText())
@@ -179,7 +181,7 @@ p.tabRecipe:Click()
 local real = ns.Char().professions
 real.Cooking = { rank = 225, maxRank = 300, scanned = time(), recipes = { { id = 301, name = "Stew", output = 8, reagents = { { id = 1, qty = 1 } }, minMade = 1, maxMade = 1 } } }
 M.Run(25); p.Refresh()
-check("all professions: headings say which", Rows() == 6 and p.pick.label:GetText() == "All professions" and p.list.data[1].group == "Cooking" and p.list.data[3].group == "Tailoring - Reagents", p.list.data[3].group)
+check("all professions: headings say which", Rows() == 6 and p.pick.label:GetText() == "All professions" and p.list.data[1].label == "Cooking (1)" and p.list.data[4].label == "Tailoring (5)", p.list.data[4].label)
 p.pick:Click(); check("the menu lists them with their number", M.menu["Cooking (1)"] and M.menu["Tailoring (5)"] and M.menu["All professions (6)"])
 M.menu["Cooking (1)"](); check("cooking only", Rows() == 1 and p.pick.label:GetText() == "Cooking" and p.title:GetText():find("Stew") and p.skill:GetText():find("Cooking"), Rows())
 GreedyGoblinDB.chars.Alt = { bags = {}, bank = {}, professions = { Tailoring = { rank = 10, scanned = 1, recipes = { R[102] } } } }
@@ -220,6 +222,11 @@ M.Fire("PLAYER_LOGIN"); M.Run(1)
 real = ns.Char().professions
 local x = real.Poisons
 check("a profession not read yet comes from TSM", x and x.rank == 5 and x.recipes[1].output == 4 and x.recipes[1].reagents[1].id == 1 and x.recipes[1].maxMade == 2)
+check("its heading comes from another character's reading or the game", (function()
+    GreedyGoblinDB.chars.Alt = { professions = { Poisons = { recipes = { { id = 900, name = "R", reagents = {}, group = "Vials", groupAt = 7 } } } } }
+    T.GetRecipeInfo = function() end
+    ns.FillHeadings(); GreedyGoblinDB.chars.Alt = nil
+    return x.recipes[1].group == "Vials" and x.recipes[1].groupAt == 7 end)())
 check("what was read stays, other realms and strangers are left out", #real.Cooking.recipes == 7 and not real.Alchemy)
 ns.Char().professions = {}; p.Refresh()
 M.Run(25); p.Refresh()

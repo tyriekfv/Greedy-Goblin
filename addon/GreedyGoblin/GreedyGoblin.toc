@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Greedy Goblin
 ## Notes: Auction house deals, plans, posting and profit tracking. /goblin
-## Version: 0.5.3
+## Version: 0.5.4
 ## SavedVariables: GreedyGoblinDB
 ## OptionalDeps: CraftAdvisor, TradeSkillMaster, Auctionator
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01

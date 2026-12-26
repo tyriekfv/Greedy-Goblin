@@ -318,6 +318,14 @@ local NEXT = { group = "profit", profit = "margin", margin = "group" }
 -- the game's colours for how likely a skill point is
 local SKILL = { optimal = { "|cffff8040", "a skill point every time" }, medium = { "|cffffff00", "a skill point most times" },
     easy = { "|cff40c040", "a skill point now and then" }, trivial = { "|cff909090", "no more skill points" } }
+local POINTS = { optimal = 1, medium = 2, easy = 3, trivial = 4 }
+-- the game's heading for a recipe; not known: what kind of item it makes
+local function Heading(r)
+    if r.group then return r.group end
+    local _, _, _, _, _, _, kind, _, slot, _, _, class = GetItemInfo(r.output)
+    if class == 4 and slot and slot ~= "" and type(_G[slot]) == "string" then return _G[slot] end
+    return type(kind) == "string" and kind ~= "" and kind or "Other"
+end
 local function Signed(c) return (c < 0 and RED .. "-" or GREEN .. "+") .. Money(math.abs(c)) .. "|r" end
 local function Icon(id)
     local GetIcon = C_Item and C_Item.GetItemIconByID or GetItemIcon
@@ -409,14 +417,21 @@ local function CreateCrafting(w)
     p.list = List(left, { { "Recipe", 212 }, { "Profit", 80, "RIGHT" }, { "Margin", 54, "RIGHT" }, { "Sells in", 64, "RIGHT" } }, function(r, e)
         local c = r.cells
         if e.group then
-            r.fill:SetColorTexture(unpack(C.card))
-            c[1]:SetText("|cffffd100" .. (p.closed[e.group] and "+ " or "- ") .. e.group .. "|r"); c[2]:SetText(""); c[3]:SetText(""); c[4]:SetText("")
+            r.fill:SetColorTexture(unpack(e.level == 0 and C.bar or C.card))
+            for _, t in ipairs(c) do t:SetText("") end
+            r.can:SetText("")
+            r.heading:ClearAllPoints()
+            r.heading:SetPoint("LEFT", e.level == 0 and 8 or 22, 0)
+            r.heading:SetText("|cffffd100" .. (p.closed[e.group] and "+  " or "-  ") .. e.label .. "|r")
+            r.heading:Show()
             return
         end
+        r.heading:Hide()
         local i, can = e.income, nil
         for _, g in ipairs(e.r.reagents) do local k = math.floor(Owned(g.id) / math.max(1, g.qty)); can = math.min(can or k, k) end
         local skill = SKILL[e.r.difficulty]
-        c[1]:SetText((can and can > 0 and "|cffffffff" .. can .. "|r  " or "") .. (skill and skill[1] or "|cffffffff") .. e.r.name .. "|r")
+        r.can:SetText(can and can > 0 and "|cffff9d3c" .. math.min(can, 999) .. "|r" or "")
+        c[1]:SetText((skill and skill[1] or "|cffffffff") .. e.r.name .. "|r")
         c[2]:SetText(e.profit and Signed(e.profit) or GREY .. "?|r")
         c[3]:SetText(e.margin and string.format("%s%.0f%%|r", e.margin < 0 and RED or e.margin < 15 and GREY or GREEN, e.margin) or "")
         c[4]:SetText(not i and "" or i.use == "vendor" and GREY .. "merchant|r" or i.use == "de" and GREY .. "disench.|r"
@@ -429,6 +444,14 @@ local function CreateCrafting(w)
     p.list.more:SetWidth(160)
     for _, r in ipairs(p.list.rows) do
         r:SetWidth(LEFT)
+        -- how many your materials are enough for, the icon, the name
+        r.can = Cell(r, 4, 26, "RIGHT")
+        r.icon:ClearAllPoints()
+        r.icon:SetPoint("LEFT", 34, 0)
+        r.cells[1]:ClearAllPoints()
+        r.cells[1]:SetPoint("LEFT", 56, 0)
+        r.cells[1]:SetWidth(180)
+        r.heading = Cell(r, 8, LEFT - 40, "LEFT", "GameFontNormalSmall")
         r:SetScript("OnClick", function(self)
             local e = self.entry
             if not e then return end
@@ -634,31 +657,51 @@ local function CreateCrafting(w)
         for _, c in pairs(GreedyGoblinDB.chars or {}) do for _, x in pairs(c.professions or {}) do newest = math.max(newest, x.scanned or 0) end end
         local sort = p.view == "margin" and "margin" or "profit"
         local now = table.concat({ p.n, tostring(p.who), tostring(p.prof), sort, tostring(p.good), m and m.time or 0, newest, math.floor(GetTime() / 20), tostring(ns.quick == nil), p.loaded or 0 }, "|")
-        if now ~= stamp then cache, stamp = { ns.CraftList(p.n, sort, p.good, p.who or nil, p.prof or nil) }, now end
+        if now ~= stamp then pcall(ns.FillHeadings); cache, stamp = { ns.CraftList(p.n, sort, p.good, p.who or nil, p.prof or nil) }, now end
         local all, known = cache[1], cache[2]
         local find = (p.search:GetText() or ""):lower()
-        local rows, groups, names, e = {}, {}, {}, nil
-        local first, several, mixed = all[1], false, false
-        for _, x in ipairs(all) do several, mixed = several or x.who ~= first.who, mixed or x.prof ~= first.prof end
-        for _, x in ipairs(all) do
+        local rows, names, e = {}, {}, nil
+        -- profession > the game's category > recipes, those that still give skill points on top
+        local first, several = all[1], false
+        for _, x in ipairs(all) do several = several or x.who ~= first.who end
+        local books = {}
+        for i, x in ipairs(all) do
             if x.r.id == p.sel then e = x end
             if Short(x.r.name, find) then
                 if p.view == "group" then
-                    local head = (several and Who(x.who) .. ": " or "") .. (mixed and x.prof or "")
-                    local g = head .. (mixed and (x.r.group and x.r.group ~= x.prof and " - " .. x.r.group or "") or x.r.group or x.prof)
-                    if not groups[g] then groups[g] = { at = x.r.groupAt or 999, head = head }; table.insert(names, g) end
-                    table.insert(groups[g], x)
+                    local head = (several and Who(x.who) .. ": " or "") .. x.prof
+                    local book = books[head]
+                    if not book then book = { n = 0, groups = {}, names = {} }; books[head] = book; table.insert(names, head) end
+                    local g = Heading(x.r)
+                    if not book.groups[g] then book.groups[g] = { at = x.r.groupAt or 999 }; table.insert(book.names, g) end
+                    book.groups[g].at = math.min(book.groups[g].at, x.r.groupAt or 999)
+                    book.n, x.at = book.n + 1, i
+                    table.insert(book.groups[g], x)
                 else table.insert(rows, x) end
             end
         end
-        table.sort(names, function(a, b)
-            if groups[a].head ~= groups[b].head then return groups[a].head < groups[b].head end
-            if groups[a].at ~= groups[b].at then return groups[a].at < groups[b].at end
-            return a < b
-        end)
-        for _, g in ipairs(names) do
-            table.insert(rows, { group = g })
-            if not p.closed[g] or find ~= "" then for _, x in ipairs(groups[g]) do table.insert(rows, x) end end
+        table.sort(names)
+        for _, head in ipairs(names) do
+            local book = books[head]
+            table.insert(rows, { group = head, level = 0, label = string.format("%s (%d)", head, book.n) })
+            if not p.closed[head] or find ~= "" then
+                table.sort(book.names, function(a, b)
+                    if book.groups[a].at ~= book.groups[b].at then return book.groups[a].at < book.groups[b].at end
+                    return a < b
+                end)
+                for _, g in ipairs(book.names) do
+                    local key, list = head .. " > " .. g, book.groups[g]
+                    table.insert(rows, { group = key, level = 1, label = g })
+                    if not p.closed[key] or find ~= "" then
+                        table.sort(list, function(a, b)
+                            local x, y = POINTS[a.r.difficulty] or 5, POINTS[b.r.difficulty] or 5
+                            if x ~= y then return x < y end
+                            return a.at < b.at
+                        end)
+                        for _, x in ipairs(list) do table.insert(rows, x) end
+                    end
+                end
+            end
         end
         if not e then for _, x in ipairs(rows) do if x.r then e = x break end end end
         p.sel, p.shown = e and e.r.id or false, e or false
