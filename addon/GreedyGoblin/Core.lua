@@ -16,6 +16,7 @@
 --   Trade.lua        trade queue at the AH: Next = one action (buy / post / cancel), deals, undercuts
 --   Planner.lua      "Make a plan": what to do with every item in the bags, then the deals
 --   UI.lua           save, status, minimap icon
+--   ProfWindow.lua   the profession window with the Create buttons, on top of Crafting.lua
 --   AHFrame.lua      the window: sidebar, trade queue, my auctions; at the AH in place of the game's
 --   Pages.lua        the other tabs: dashboard, deals, my bags, sales, prices, settings
 --   Crafting.lua     the Crafting tab: what a craft of any of your characters really earns
@@ -162,6 +163,7 @@ local DEFAULTS = {
     bagMarks = true,         -- AH / V / DE on the items in the bags (BagMarks.lua)
     tooltip = true,          -- prices in item tooltips (Tooltip.lua)
     giveUp = 3,              -- single items that came back unsold this often go to a merchant or are disenchanted (Limits.lua); 0 = never
+    profWindow = true,       -- our profession window opens with a profession (ProfWindow.lua)
     postDuration = 3,        -- longest posting time: 1 = 2 h, 2 = 8 h, 3 = 24 h (8 h when 24 h costs a big deposit, Trade.lua)
 }
 
@@ -210,7 +212,7 @@ function ns.On(event, fn)
     table.insert(handlers[event], fn)
 end
 
-frame:SetScript("OnEvent", function(_, event, arg1, arg2)
+frame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     if event == "ADDON_LOADED" then
         if arg1 ~= ADDON then return end
     elseif event ~= "PLAYER_LOGIN" and not ns.charKey then
@@ -219,7 +221,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
     local list = handlers[event]
     if not list or ns.dormant then return end
     for _, fn in ipairs(list) do
-        xpcall(function() fn(event, arg1, arg2) end, geterrorhandler())
+        xpcall(function() fn(event, arg1, arg2, arg3) end, geterrorhandler())
     end
 end)
 

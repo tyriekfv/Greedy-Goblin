@@ -553,7 +553,7 @@ end
 ---------------------------------------------------------------------------
 -- The tabs. Pages.lua adds the others; `at` puts one before the tab with that key. create(w) returns a page with .Refresh()
 ---------------------------------------------------------------------------
-ns.ui = { C = C, W = W, Fill = Fill, Box = Box, Text = Text, FlatButton = FlatButton, List = List, Input = Input, Page = Page, Menu = Menu, QualityColor = QualityColor }
+ns.ui = { C = C, W = W, H = H, Fill = Fill, Box = Box, Text = Text, FlatButton = FlatButton, List = List, Input = Input, Page = Page, Menu = Menu, QualityColor = QualityColor }
 ns.tabList = {}
 function ns.AddPage(key, label, create, head, at)
     local pos = #ns.tabList + 1
@@ -636,24 +636,69 @@ local function Footer()
 end
 
 -- the size setting: everything in the window grows with it. Never larger than the screen
-function ns.MaxSize()
+function ns.MaxSize(width)
     local sw, sh = UIParent:GetWidth() or 0, UIParent:GetHeight() or 0
     if sw <= 0 or sh <= 0 then return 200 end
-    return math.max(50, math.min(200, math.floor(math.min(sw / (W + SIDE), sh / H) * 0.97 * 10) * 10))
+    return math.max(50, math.min(200, math.floor(math.min(sw / (width or W + SIDE), sh / H) * 0.97 * 10) * 10))
 end
 function ns.UiScale() return math.min(tonumber(Settings().uiSize) or 100, ns.MaxSize()) / 100 end
+function ns.ProfScale() return math.min(tonumber(Settings().profSize) or tonumber(Settings().uiSize) or 100, ns.MaxSize(W)) / 100 end
 -- offsets count in the window's own scale: a place saved at another size is converted, so its corner stays put
-local function PlaceWindow(w)
-    if InCombatLockdown() then return end
-    local scale, pos = ns.UiScale(), Settings().ahPos
+-- key: the setting that holds its place; x, y: where it opens the first time
+local function PlaceWindow(w, key, left, top)
+    local scale, pos = key == "profPos" and ns.ProfScale() or ns.UiScale(), Settings()[key]
     w:SetScale(scale)
     w:ClearAllPoints()
     if type(pos) == "table" and pos[1] then
         local k = (pos[5] or 1) / scale
         w:SetPoint(pos[1], UIParent, pos[2], (pos[3] or 0) * k, (pos[4] or 0) * k)
-    else w:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 36 / scale, -100 / scale) end
+    else w:SetPoint("TOPLEFT", UIParent, "TOPLEFT", left / scale, top / scale) end
 end
-function ns.ApplySize() if win then PlaceWindow(win) end end
+ns.PlaceWindow = PlaceWindow
+-- the corner at the bottom right: drag it and the whole window grows or shrinks, its top left corner stays put.
+-- size, pos: the settings that keep the size (%) and the place; width: the window's width at 100%
+local LEAST = 60
+function ns.AddGrip(w, size, pos, width)
+    local g = CreateFrame("Button", nil, w)
+    g:SetSize(18, 18)
+    g:SetPoint("BOTTOMRIGHT", -1, 1)
+    g:SetFrameLevel((w:GetFrameLevel() or 1) + 50)
+    g:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    g:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    g:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    g:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOPLEFT")
+        GameTooltip:SetText("Drag to change the size")
+        GameTooltip:Show()
+    end)
+    g:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    local function Stop() g:SetScript("OnUpdate", nil) end
+    g:SetScript("OnMouseDown", function(_, button)
+        if button ~= "LeftButton" then return end
+        if InCombatLockdown() then return print("Greedy Goblin: not in combat") end
+        -- all in screen pixels: the cursor's distance from the top left corner decides
+        local screen = UIParent:GetEffectiveScale()
+        local from, eff = w:GetScale(), w:GetEffectiveScale()
+        local left, top = w:GetLeft() * eff, w:GetTop() * eff
+        local x, y = GetCursorPosition()
+        local far = math.max(1, x - left + top - y)
+        g:SetScript("OnUpdate", function()
+            if InCombatLockdown() then return Stop() end
+            local cx, cy = GetCursorPosition()
+            local pct = math.floor(from * 100 * (cx - left + top - cy) / far + 0.5)
+            pct = math.max(LEAST, math.min(pct, ns.MaxSize(width)))
+            if pct == Settings()[size] then return end
+            local scale = pct / 100
+            Settings()[size] = pct
+            Settings()[pos] = { "TOPLEFT", "BOTTOMLEFT", left / screen / scale, top / screen / scale, scale }
+            PlaceWindow(w, pos, 0, 0)
+        end)
+    end)
+    g:SetScript("OnMouseUp", function() Stop(); ns.TradeRefresh() end)
+    g:SetScript("OnHide", Stop)
+    w.grip = g
+end
+function ns.ApplySize() if win and not InCombatLockdown() then PlaceWindow(win, "ahPos", 36, -100) end end
 
 local function CreateAHWindow()
     local w = CreateFrame("Frame", "GreedyGoblinAHFrame", UIParent)
@@ -670,7 +715,7 @@ local function CreateAHWindow()
     edge:SetPoint("BOTTOMRIGHT", 1, -1)
     edge:SetColorTexture(unpack(C.line))
     Fill(w, C.bg)
-    PlaceWindow(w)
+    PlaceWindow(w, "ahPos", 36, -100)
     w:SetScript("OnDragStart", function(self) if not InCombatLockdown() then self:StartMoving() end end)
     w:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
@@ -724,7 +769,8 @@ local function CreateAHWindow()
     w.status:SetPoint("TOPLEFT", 12, -25)
     local save = FlatButton(foot, "Save + Reload", 110, 26, function() ns.SaveAndReload() end,
         "The game writes addon data to disk only on a reload or logout. Use it after a session, so nothing is lost if the game crashes.")
-    save:SetPoint("RIGHT", -12, 0)
+    save:SetPoint("RIGHT", -22, 0)      -- the corner is for the size
+    ns.AddGrip(w, "uiSize", "ahPos", W + SIDE)
     w.scan = FlatButton(foot, "Scan market", 150, 26, function() ns.RequestMarketScan(); ns.TradeRefresh() end,
         "Full auction house scan (the server allows one every 15 min). Deals are found when it finishes.")
     w.scan:SetPoint("RIGHT", save, "LEFT", -6, 0)

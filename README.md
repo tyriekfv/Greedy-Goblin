@@ -8,6 +8,7 @@ An auction house addon for World of Warcraft Forever: finds deals, plans what to
 - **Deals** - snipes, gap flips, good endings, disenchant, to merchant: a tab each
 - **My bags** - what is worth posting, what a merchant pays more for, what you keep. Single items that keep coming back unsold go to a merchant or are disenchanted after 3 tries (or as many as you set)
 - **Crafting** - what each recipe of all your characters really earns: materials priced listing by listing, income at the realm's market value after the cut, how fast it sells, how many are worth making. Cooking, first aid and the like too, all together or one profession at a time
+- **Profession window** - opens with a profession in place of the game's: your recipes by category, the real profit beside each, what you are missing, and Create buttons. Can be switched off in Settings
 - **Skill-up** - the cheapest way to a higher skill for any profession of any character: what to craft at each level, what it costs after selling the results, which new recipes and patterns pay for themselves
 - **My auctions** - everything you have up, with time left, market value and bids; filter, sort, and cancel down the list one press at a time
 - **Sales, Prices, Settings**

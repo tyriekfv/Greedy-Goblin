@@ -53,11 +53,27 @@ end
 
 -- the game hides some values from addons in fights: those can't be used
 local function Hidden(v) return issecretvalue and issecretvalue(v) or false end
+-- the item's full link. In the bags the tooltip's own link can come without the ending ("of the Bear"), which decides the
+-- price: then the item itself and the tooltip are asked
+local function FullLink(tip, data)
+    local own = type(data.hyperlink) == "string" and data.hyperlink or nil
+    if own and ns.EndingOf(own) then return own end
+    local function Try(f, ...)
+        if not f then return end
+        local ok, a, b = pcall(f, ...)
+        local link = ok and (type(b) == "string" and b or a) or nil
+        if type(link) == "string" and not Hidden(link) and ns.ItemIDFromLink(link) == data.id and ns.EndingOf(link) then return link end
+    end
+    local I = C_Item or {}
+    return data.guid and Try(I.GetItemLinkByGUID, data.guid)
+        or data.guid and Try(I.GetItemLocation and I.GetItemLink and function(guid) return I.GetItemLink(I.GetItemLocation(guid)) end, data.guid)
+        or Try(TooltipUtil and TooltipUtil.GetDisplayedItem, tip) or own or "item:" .. data.id
+end
 local function Fill(tip, data)
     if ns.dormant or not ns.charKey or not ns.Settings().tooltip then return end
     if tip ~= GameTooltip and tip ~= ItemRefTooltip then return end
     if not data or Hidden(data.id) or Hidden(data.hyperlink) or Hidden(data.guid) or type(data.id) ~= "number" then return end
-    local link = type(data.hyperlink) == "string" and data.hyperlink or "item:" .. data.id
+    local link = FullLink(tip, data)
     local bound = false
     if data.guid and C_Item and C_Item.GetItemLocation and C_Item.IsBound then   -- an item you hold
         local loc = C_Item.GetItemLocation(data.guid)

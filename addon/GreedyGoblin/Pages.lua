@@ -361,7 +361,7 @@ end
 ---------------------------------------------------------------------------
 local function Pct(v) return v .. "%" end
 local NUMBERS = {
-    { "uiSize", "Size of this window and its text", 10, 80, ns.MaxSize, function(v) return math.min(v, ns.MaxSize()) .. "%" end, ns.ApplySize },
+    { "uiSize", "Size of this window and its text (or drag its corner)", 10, 60, function() return ns.MaxSize() end, function(v) return math.min(v, ns.MaxSize()) .. "%" end, ns.ApplySize },
     { "budgetPct", "Gold deals may use per visit", 10, 10, 100, Pct },
     { "minProfit", "Least profit of a deal (gap flips: on their tab)", 100, 100, 100000, Money },
     { "minRoi", "Least profit compared to the cost", 5, 5, 100, Pct },
@@ -381,6 +381,7 @@ local SWITCHES = {
     { "saleSound", "Coin sound when an auction sells" },
     { "bagMarks", "AH / V / DE letters on items in the bags" },
     { "tooltip", "Prices when you hover over an item" },
+    { "profWindow", "Greedy Goblin's own profession window" },
 }
 local function CreateSettings(w)
     local p = Page(w)

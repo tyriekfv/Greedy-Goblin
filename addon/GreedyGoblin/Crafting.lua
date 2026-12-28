@@ -34,8 +34,8 @@ end
 local function Made(r) return ((r.minMade or 1) + (r.maxMade or r.minMade or 1)) / 2 end
 
 -- the recipes of all your characters, each once: { { r, who, prof } }. The character you play comes first, then the higher skill.
--- only: just this character's
-local function Known(only)
+-- only: just this character's. all: enchants too, which make no item
+local function Known(only, all)
     local books, out, seen = {}, {}, {}
     for name, c in pairs(GreedyGoblinDB.chars or {}) do
         if not only or name == only then
@@ -50,7 +50,7 @@ local function Known(only)
     end)
     for _, book in ipairs(books) do
         for _, r in ipairs(book.recipes) do
-            if r.output and #r.reagents > 0 and not seen[r.id] then seen[r.id] = true; table.insert(out, { r = r, who = book.who, prof = book.prof }) end
+            if (r.output or all) and #r.reagents > 0 and not seen[r.id] then seen[r.id] = true; table.insert(out, { r = r, who = book.who, prof = book.prof }) end
         end
     end
     return out
@@ -159,11 +159,11 @@ function ns.CraftValue(r, n, makers)
     makers = makers or Makers()
     local e = { r = r, n = n, id = r.output, parts = {}, cost = 0 }
     for _, g in ipairs(r.reagents) do
-        local part = Get(g.id, g.qty * n, makers, 1, { [r.output] = true })
+        local part = Get(g.id, g.qty * n, makers, 1, r.output and { [r.output] = true } or {})
         table.insert(e.parts, part or { id = g.id, qty = g.qty * n })
         e.cost = part and e.cost and e.cost + part.cost or nil
     end
-    e.income = Income(r.output, Made(r) * n)
+    e.income = r.output and Income(r.output, Made(r) * n)
     if e.cost and e.income then
         e.profit = math.floor(e.income.net - e.cost + 0.5)
         e.margin = e.cost > 0 and e.profit / e.cost * 100 or nil
@@ -186,10 +186,10 @@ function ns.CraftMost(r)
 end
 
 -- every known recipe of your characters that makes something to sell. sort: "profit" | "margin"; onlyGood: only what pays and sells;
--- who: only this character's; prof: only this profession
-function ns.CraftList(n, sort, onlyGood, who, prof)
+-- who: only this character's; prof: only this profession; all: enchants too
+function ns.CraftList(n, sort, onlyGood, who, prof, all)
     local makers, out, known = Makers(), {}, 0
-    for _, k in ipairs(Known(who)) do
+    for _, k in ipairs(Known(who, all)) do
         if not prof or k.prof == prof then
             known = known + 1
             local e = ns.CraftValue(k.r, n, makers)
@@ -211,7 +211,7 @@ function ns.CraftList(n, sort, onlyGood, who, prof)
 end
 
 ---------------------------------------------------------------------------
--- My crafts: a list of recipes to make (one list for all characters), and everything to get for all of them together
+-- The craft queue: a list of recipes to make (one list for all characters), and everything to get for all of them together
 ---------------------------------------------------------------------------
 function ns.MyCrafts()
     GreedyGoblinDB.crafts = GreedyGoblinDB.crafts or {}
@@ -229,6 +229,8 @@ function ns.AddCraft(id, n)
     end
     if n > 0 then table.insert(list, { id = id, n = n }) end
 end
+function ns.Crafts(id) for _, x in ipairs(ns.MyCrafts()) do if x.id == id then return x.n end end return 0 end
+function ns.SetCraft(id, n) ns.AddCraft(id, n - ns.Crafts(id)) end
 
 -- everything needed for list = { { r, n } }, as one shopping trip: the same material of two crafts is priced as one amount.
 -- { rows = { { id, need, have, buy, shop, make, cost, top } }, cash = to pay, unknown = item id without a price }
@@ -245,7 +247,7 @@ function ns.CraftShopping(list)
     end
     local out = { rows = rows, cash = 0 }
     -- what one craft of the list makes, another may use
-    for _, x in ipairs(list) do left[x.r.output] = Left(x.r.output) + math.floor(Made(x.r) * x.n) end
+    for _, x in ipairs(list) do if x.r.output then left[x.r.output] = Left(x.r.output) + math.floor(Made(x.r) * x.n) end end
     for _, x in ipairs(list) do for _, g in ipairs(x.r.reagents) do Want(g.id, g.qty * x.n) end end
     local i, rounds = 1, 0
     while order[i] and rounds < 200 do
@@ -315,7 +317,8 @@ end
 -- The tab: the recipes on the left, the picked recipe or my crafts on the right
 ---------------------------------------------------------------------------
 local USE = { ah = "Auction house", vendor = "Merchant", de = "Disenchant" }
-local COUNTS = { 1, 2, 3, 5, 10, 15, 20, 30, 50, 75, 100 }
+local MOST = 999        -- crafts at a time
+local function Ten() return IsShiftKeyDown and IsShiftKeyDown() and 10 or 1 end      -- Shift: steps of ten
 local LEFT, RIGHT, MATS, MINE, SHOP = 440, 384, 8, 8, 12
 local VIEWS = { group = "By category", profit = "Most profit", margin = "Best margin" }
 local NEXT = { group = "profit", profit = "margin", margin = "group" }
@@ -326,6 +329,7 @@ local POINTS = { optimal = 1, medium = 2, easy = 3, trivial = 4 }
 -- the game's heading for a recipe; not known: what kind of item it makes
 local function Heading(r)
     if r.group then return r.group end
+    if not r.output then return "Other" end
     local _, _, _, _, _, _, kind, _, slot, _, _, class = GetItemInfo(r.output)
     if class == 4 and slot and slot ~= "" and type(_G[slot]) == "string" then return _G[slot] end
     return type(kind) == "string" and kind ~= "" and kind or "Other"
@@ -369,9 +373,13 @@ local function Cell(r, x, w, justify, font)
     return t
 end
 
-local function CreateCrafting(w)
+-- book: the same page inside the profession window (ProfWindow.lua), for the open profession of the character you play:
+-- { prof() = its name, count(recipe) = how many you can make, have(id) = how many you carry, after(entry) / mine() = draw the
+-- buttons of the recipe / of the queue }
+local function CreateCrafting(w, book)
     local p = Page(w)
-    page = p
+    if not book then page = p end
+    p.can = false      -- only what can be made now
     p.n, p.view, p.good, p.loaded, p.mostN, p.msg, p.mostFor, p.sel, p.shown, p.side = 1, "group", false, 0, 0, false, false, false, false, "recipe"
     p.closed, p.mine, p.who, p.prof = {}, {}, false, false
 
@@ -416,7 +424,12 @@ local function CreateCrafting(w)
     end, "Shows one profession only, cooking and first aid too.", false, "Profession")
     p.pick:SetPoint("TOPLEFT", 0, -26)
     p.sum = Text(left, "GameFontDisableSmall", 218)
-    p.sum:SetPoint("TOPLEFT", 222, -31)
+    p.sum:SetPoint("TOPLEFT", book and 4 or 222, -31)
+    if book then
+        p.char:Hide(); p.pick:Hide()
+        p.now = FlatButton(left, "Can make now", 108, 22, function() p.can = not p.can; p.list.offset = 0; p.Refresh() end, "Only what your materials are enough for.")
+        p.now:SetPoint("TOPLEFT", 332, -2)
+    end
 
     p.list = List(left, { { "Recipe", 212 }, { "Profit", 80, "RIGHT" }, { "Margin", 54, "RIGHT" }, { "Sells in", 64, "RIGHT" } }, function(r, e)
         local c = r.cells
@@ -431,14 +444,14 @@ local function CreateCrafting(w)
             return
         end
         r.heading:Hide()
-        local i, can = e.income, nil
-        for _, g in ipairs(e.r.reagents) do local k = math.floor(Owned(g.id) / math.max(1, g.qty)); can = math.min(can or k, k) end
+        local i, can = e.income, book and book.count(e.r)
+        if not book then for _, g in ipairs(e.r.reagents) do local k = math.floor(Owned(g.id) / math.max(1, g.qty)); can = math.min(can or k, k) end end
         local skill = SKILL[e.r.difficulty]
         r.can:SetText(can and can > 0 and "|cffff9d3c" .. math.min(can, 999) .. "|r" or "")
         c[1]:SetText((skill and skill[1] or "|cffffffff") .. e.r.name .. "|r")
-        c[2]:SetText(e.profit and Signed(e.profit) or GREY .. "?|r")
+        c[2]:SetText(e.profit and Signed(e.profit) or GREY .. (not e.r.output and e.cost and Money(math.floor(e.cost + 0.5)) or "?") .. "|r")
         c[3]:SetText(e.margin and string.format("%s%.0f%%|r", e.margin < 0 and RED or e.margin < 15 and GREY or GREEN, e.margin) or "")
-        c[4]:SetText(not i and "" or i.use == "vendor" and GREY .. "merchant|r" or i.use == "de" and GREY .. "disench.|r"
+        c[4]:SetText(not e.r.output and GREY .. "cost only|r" or not i and "" or i.use == "vendor" and GREY .. "merchant|r" or i.use == "de" and GREY .. "disench.|r"
             or (not i.sells and GREY or i.sells <= 1 and GREEN or i.sells > SLOW and RED or "|cffffffff") .. ns.SellText(i.sells):gsub("^about ", "") .. "|r")
         if p.sel == e.r.id then r.fill:SetColorTexture(unpack(C.now)) end
     end, 22)
@@ -479,6 +492,7 @@ local function CreateCrafting(w)
     p.read = FlatButton(p, "Read recipes", 130, 22, function() ns.UpdateAll() end,
         "Opens each profession for a moment. Not needed when you open a profession window yourself: it is read then.")
     p.read:SetPoint("TOPLEFT", LEFT + 12 + 254, -2)
+    if book then p.read:Hide() end
 
     -- the picked recipe
     local card = p.cardRecipe
@@ -507,28 +521,33 @@ local function CreateCrafting(w)
     end
     local function Count(n) p.n = n; p.msg = false; p.Refresh() end
     local function Step(up)
-        local new = p.n
-        if up then for _, v in ipairs(COUNTS) do if v > p.n then new = v break end end
-        else for _, v in ipairs(COUNTS) do if v < p.n then new = v end end end
-        Count(new)
+        p.count:ClearFocus()
+        Count(math.max(1, math.min(MOST, p.n + (up and 1 or -1) * Ten())))
     end
-    local tip = "All numbers are for this many crafts. More of them need dearer materials and take longer to sell."
+    local tip = "All numbers are for this many crafts. More of them need dearer materials and take longer to sell. Type the number, or hold Shift for steps of ten."
     p.less = FlatButton(card, "-", 24, 24, function() Step(false) end, tip, false, "How many")
     p.less:SetPoint("BOTTOMLEFT", 10, 44)
-    p.count = Text(card, "GameFontHighlight", 40, "CENTER")
-    p.count:SetPoint("LEFT", p.less, "RIGHT", 2, 0)
+    p.count = ui.Input(card, 46, 24, "", function()
+        local n = tonumber(p.count and p.count:GetText())       -- empty while typing: the last number stays
+        if n and n >= 1 and n ~= p.n then Count(math.min(MOST, math.floor(n))) end
+    end)
+    p.count:SetNumeric(true)
+    p.count:SetMaxLetters(3)
+    p.count:SetJustifyH("CENTER")
+    p.count:SetScript("OnEditFocusLost", function(self) self:SetText(tostring(p.n)) end)
+    p.count.back:SetPoint("LEFT", p.less, "RIGHT", 2, 0)
     p.plus = FlatButton(card, "+", 24, 24, function() Step(true) end, tip, false, "How many")
-    p.plus:SetPoint("LEFT", p.count, "RIGHT", 2, 0)
+    p.plus:SetPoint("LEFT", p.count.back, "RIGHT", 2, 0)
     p.most = FlatButton(card, "Best number", 110, 24, function() if (p.mostN or 0) > 0 then Count(p.mostN) end end,
         "The number that earns the most: beyond it the materials get too dear, or more than a good part of a day's sales would be yours.")
     p.most:SetPoint("LEFT", p.plus, "RIGHT", 10, 0)
-    p.add = FlatButton(card, "Add to my crafts", 140, 24, function()
+    p.add = FlatButton(card, "Add to queue", 140, 24, function()
         local e = p.shown
-        if e then ns.AddCraft(e.r.id, p.n); p.msg = string.format("Added %d x %s.", p.n, e.r.name); p.Refresh() end
-    end, "Collects crafts, so you buy the materials for all of them in one go.", true)
+        if e then ns.AddCraft(e.r.id, p.n); p.msg = string.format("In the craft queue: %d x %s.", ns.Crafts(e.r.id), e.r.name); p.Refresh() end
+    end, "The craft queue: buy the materials for all of its crafts in one go, then make them one after the other in the profession window.", true)
     p.add:SetPoint("BOTTOMRIGHT", -10, 44)
     p.note = Text(card, "GameFontHighlightSmall", RIGHT - 20)
-    p.note:SetPoint("BOTTOMLEFT", 10, 16)
+    p.note:SetPoint("BOTTOMLEFT", 10, book and 74 or 16)
 
     -- my crafts
     card = p.cardMine
@@ -543,8 +562,14 @@ local function CreateCrafting(w)
         local r = ItemRow(card, -6 - i * 20, RIGHT)
         r.name, r.gain = Cell(r, 32, 178), Cell(r, 210, 84, "RIGHT")
         r.recipe = false
+        r:SetScript("OnClick", function(self)      -- shows the recipe, set to the number in the queue
+            if not self.recipe then return end
+            p.sel, p.n, p.good, p.side, p.msg = self.recipe, math.max(1, ns.Crafts(self.recipe)), false, "recipe", false
+            if not book then p.who, p.prof = false, false end
+            p.Refresh()
+        end)
         for j, b in ipairs({ { "-", -1 }, { "+", 1 }, { "x", -100000 } }) do
-            r[j] = FlatButton(r, b[1], 22, 18, function() if r.recipe then ns.AddCraft(r.recipe, b[2]); p.msg = false; p.Refresh() end end)
+            r[j] = FlatButton(r, b[1], 22, 18, function() if r.recipe then ns.AddCraft(r.recipe, b[2] * Ten()); p.msg = false; p.Refresh() end end)
             r[j]:SetPoint("LEFT", 278 + j * 25, 0)
         end
         p.mine[i] = r
@@ -575,7 +600,7 @@ local function CreateCrafting(w)
     function p.MyList()
         local list = {}
         local byId = {}
-        for _, k in ipairs(Known()) do byId[k.r.id] = k end
+        for _, k in ipairs(Known(nil, true)) do byId[k.r.id] = k end
         for _, x in ipairs(ns.MyCrafts()) do local k = byId[x.id]; if k then table.insert(list, { r = k.r, n = x.n, who = k.who }) end end
         return list
     end
@@ -591,9 +616,10 @@ local function CreateCrafting(w)
             local g = e and e.parts[i]
             r.item = g and g.id or false
             if g then
-                local own = Owned(g.id)
+                local own = book and book.have(g.id) or Owned(g.id)
+                local more = book and Owned(g.id) - own or 0     -- in the bank or with your other characters
                 r.icon:SetTexture(Icon(g.id))
-                r.name:SetText((GetItemInfo(g.id) or "...") .. GREY .. "  " .. (g.make and makerOf[g.id] ~= e.who and Who(makerOf[g.id]) .. " makes it" or How(g)) .. "|r")
+                r.name:SetText((GetItemInfo(g.id) or "...") .. GREY .. "  " .. (g.make and makerOf[g.id] ~= e.who and Who(makerOf[g.id]) .. " makes it" or own < g.qty and more > 0 and more .. " elsewhere" or How(g)) .. "|r")
                 r.have:SetText((own >= g.qty and GREEN or RED) .. own .. "|r/" .. g.qty)
                 r.cost:SetText(g.cost and Money(math.floor(g.cost + 0.5)) or "?")
                 r:Show()
@@ -605,15 +631,16 @@ local function CreateCrafting(w)
         f[4]:SetText(i and USE[i.use] .. (i.use == "ah" and ", " .. ns.SellText(i.sells) or "") or "")
         f[5]:SetText(i and Money(math.floor(i.each + 0.5)) or "")
         local _, day
-        if e then _, day = ns.SalesOf(e.id) end
+        if e and e.id then _, day = ns.SalesOf(e.id) end
         f[6]:SetText(day and string.format(day < 10 and "%.1f" or "%.0f", day) or "")
-        if e and p.mostFor ~= stamp .. e.r.id then p.mostFor, p.mostN, p.mostGain = stamp .. e.r.id, ns.CraftMost(e.r) end
-        local n = e and p.mostN or 0
-        f[7]:SetText(e and (n > 0 and string.format("%d%s for %s", n, n == 100 and "+" or "", Signed(p.mostGain)) or RED .. "none|r") or "")
+        if e and e.id and p.mostFor ~= stamp .. e.r.id then p.mostFor, p.mostN, p.mostGain = stamp .. e.r.id, ns.CraftMost(e.r) end
+        local n = e and e.id and p.mostN or 0
+        f[7]:SetText(e and e.id and (n > 0 and string.format("%d%s for %s", n, n == 100 and "+" or "", Signed(p.mostGain)) or RED .. "none|r") or "")
         if n > 0 then p.most:Show() else p.most:Hide() end
         if e then p.add:Show() else p.add:Hide() end
-        p.count:SetText(tostring(p.n))
+        if tonumber(p.count:GetText()) ~= p.n and not (p.count:HasFocus() and (tonumber(p.count:GetText()) or 0) < 1) then p.count:SetText(tostring(p.n)) end
         p.note:SetText(p.msg or "")
+        if book then book.after(e) end
     end
 
     local function DrawMine()
@@ -621,13 +648,13 @@ local function CreateCrafting(w)
         for i = 1, math.max(#list, MINE) do
             local x, r = list[i], p.mine[i]
             local e = x and ns.CraftValue(x.r, x.n, makers)
-            if e and e.profit and total then total = total + e.profit elseif e then total = nil end
+            if e and x.r.output then total = total and e.profit and total + e.profit or nil end     -- an enchant earns nothing by itself
             if r then
                 r.item, r.recipe = x and x.r.output or false, x and x.r.id or false
                 if x then
                     r.icon:SetTexture(Icon(x.r.output))
                     r.name:SetText(x.n .. " x " .. x.r.name .. (x.who ~= ns.charKey and GREY .. "  " .. Who(x.who) .. "|r" or ""))
-                    r.gain:SetText(e.profit and Signed(e.profit) or "?")
+                    r.gain:SetText(e.profit and Signed(e.profit) or x.r.output and "?" or GREY .. "enchant|r")
                     r:Show()
                 else r:Hide() end
             end
@@ -650,18 +677,20 @@ local function CreateCrafting(w)
                 r:Show()
             else r:Hide() end
         end
-        p.say:SetText(p.msg or #list == 0 and "Pick a recipe on the left and press Add to my crafts." or #s.rows > SHOP and "+" .. #s.rows - SHOP .. " more materials" or "")
+        p.say:SetText(p.msg or #list == 0 and "Pick a recipe on the left and press Add to queue." or #s.rows > SHOP and "+" .. #s.rows - SHOP .. " more materials" or "")
         if #list > 0 then p.queue:Show(); p.clear:Show() else p.queue:Hide(); p.clear:Hide() end
+        if book then book.mine() end
     end
 
     local cache, stamp = nil, nil
     function p.Refresh()
         local m = Latest()
+        if book then p.who, p.prof = ns.charKey, book.prof() or false end
         local newest = 0
         for _, c in pairs(GreedyGoblinDB.chars or {}) do for _, x in pairs(c.professions or {}) do newest = math.max(newest, x.scanned or 0) end end
         local sort = p.view == "margin" and "margin" or "profit"
         local now = table.concat({ p.n, tostring(p.who), tostring(p.prof), sort, tostring(p.good), m and m.time or 0, newest, math.floor(GetTime() / 20), tostring(ns.quick == nil), p.loaded or 0 }, "|")
-        if now ~= stamp then pcall(ns.FillHeadings); cache, stamp = { ns.CraftList(p.n, sort, p.good, p.who or nil, p.prof or nil) }, now end
+        if now ~= stamp then pcall(ns.FillHeadings); cache, stamp = { ns.CraftList(p.n, sort, p.good, p.who or nil, p.prof or nil, book ~= nil) }, now end
         local all, known = cache[1], cache[2]
         local find = (p.search:GetText() or ""):lower()
         local rows, names, e = {}, {}, nil
@@ -671,7 +700,7 @@ local function CreateCrafting(w)
         local books = {}
         for i, x in ipairs(all) do
             if x.r.id == p.sel then e = x end
-            if Short(x.r.name, find) then
+            if Short(x.r.name, find) and not (p.can and book.count(x.r) == 0) then
                 if p.view == "group" then
                     local head = (several and Who(x.who) .. ": " or "") .. x.prof
                     local book = books[head]
@@ -715,13 +744,17 @@ local function CreateCrafting(w)
         p.pick.on = p.prof ~= false
         p.pick.fill:SetColorTexture(unpack(p.pick.on and C.hover or C.btn))
         p.char.label:SetText(p.who and Who(p.who) or "Everyone")
+        if book then
+            p.now.on = p.can
+            p.now.fill:SetColorTexture(unpack(p.can and C.hover or C.btn))
+        end
         local old = not m or time() - (m.time or 0) >= FRESH
         p.sum:SetText(known == 0 and "" or string.format("%d recipes, scan %s%s", known, ns.AgoText(m and m.time), old and RED .. " (old)|r" or ""))
-        p.list.empty:SetText(known == 0 and "Open a profession window once (or press Read recipes): your recipes are read then."
+        p.list.empty:SetText(known == 0 and book and "Reading your recipes..." or p.can and "You don't have the materials for any recipe." or known == 0 and "Open a profession window once (or press Read recipes): your recipes are read then."
             or find ~= "" and "No recipe with that name." or "No recipe makes a profit and sells quickly right now.")
         p.list.data = rows
         p.list.Draw()
-        p.tabMine.label:SetText(string.format("My crafts (%d)", #ns.MyCrafts()))
+        p.tabMine.label:SetText(string.format("Craft queue (%d)", #p.MyList()))
         for key, t in pairs({ recipe = { p.tabRecipe, p.cardRecipe }, mine = { p.tabMine, p.cardMine } }) do
             t[1].on = p.side == key
             t[1].fill:SetColorTexture(unpack(t[1].on and C.hover or C.btn))
@@ -731,6 +764,7 @@ local function CreateCrafting(w)
     end
     return p
 end
+ns.CreateCraftPage = CreateCrafting
 ns.AddPage("crafting", "Crafting", CreateCrafting, nil, "prices")
 
 -- names the game loads later, and recipes just read

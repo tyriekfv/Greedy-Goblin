@@ -742,6 +742,29 @@ local _, slot = ns.NextToDisenchant()
 check("one with a new ending drops after the plan: the button leaves it alone", slot and slot[1] == 0 and slot[2] == 2, slot and slot[2])
 M.bags[0][4], M.bags[0][1] = M.bags[0][1], nil
 check("a new ending next to it: none is disenchanted", Bag(7050).act == "post", Bag(7050).act)
+do  -- a real vest: 1g 3s for the blend of all endings, 3g 35s asked for "of the Beast"
+    M.items[7060] = { name = "Wild Vest", sell = 8002, classID = 4, quality = 2 }
+    local hist, rate, day = tsm.DBHistorical, tsm.DBRegionSaleRate, tsm.DBRegionSoldPerDay
+    tsm.DBHistorical, tsm.DBRegionSaleRate, tsm.DBRegionSoldPerDay = { [7060] = 10686 }, { [7060] = 0.318 }, { [7060] = 6.8 }
+    tsm.DBMarket[7060] = 10326
+    local function Vest(key, name) return "|Hitem:7060:0:0:0:0:0:" .. key .. ":0|h[Wild Vest " .. name .. "]|h" end
+    local beast, whale2 = Vest(851, "of the Beast"), Vest(852, "of the Whale")
+    local kb, kw = ns.EndingOf(beast), ns.EndingOf(whale2)
+    GreedyGoblinDB.endings.seen[7060] = { [kb] = { v = 33500, n = 15, t = time() }, [kw] = { v = 9849, n = 3, t = time() } }
+    local use, each = ns.BestUse(7060, kb)
+    check("an ending worth over twice the blend: post it", use == "AH" and each > 20000, tostring(use) .. " " .. tostring(each))
+    check("a cheap ending of the same vest: the merchant", ns.BestUse(7060, kw) == "V")
+    local was = M.bags[0]
+    M.bags[0] = { { 7060, 1, false, whale2 }, { 7060, 1, false, beast }, { 7060, 1, false, beast } }
+    check("the plan posts the good ones", Bag(7060).act == "post" and Bag(7060).why:find("2 of 3"), Bag(7060).why)
+    q.steps = {}; ns.BuildPlan()
+    local n, var = 0, nil; for _, x in ipairs(q.steps) do if x.id == 7060 then n, var = n + x.qty, x.var end end
+    check("and only those", n == 2 and var == kb, n)
+    M.bags[0] = { { 7060, 1, false, whale2 } }
+    check("only cheap ones: left to you", Bag(7060).act == "none", Bag(7060).act)
+    M.bags[0], q.steps = was, {}
+    tsm.DBHistorical, tsm.DBRegionSaleRate, tsm.DBRegionSoldPerDay, tsm.DBMarket[7060] = hist, rate, day, nil
+end
 M.items[7050].commodity, M.bags[0][2], M.bags[0][4], M.spells[13262], tsm.Destroy = nil, nil, nil, nil, nil
 tsm.DBMarket[8833], q.de, q.bagDe, q.vendor, q.bagVendor = nil, {}, nil, {}, nil
 for _, id in ipairs({ 8831, 8832, 18361, 7050 }) do tsm.DBMarket[id] = nil; M.listings[id] = nil end

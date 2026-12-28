@@ -8,7 +8,7 @@ local function check(name, cond, info)
     else failed = failed + 1; io.write("  FAIL  ", name, info ~= nil and ("  (" .. tostring(info) .. ")") or "", "\n") end
 end
 local FILES = { "Core.lua", "Inventory.lua", "Prices.lua", "Endings.lua", "Professions.lua", "MarketScan.lua", "LiveScan.lua", "AhLog.lua",
-    "Ledger.lua", "Plan.lua", "Limits.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Crafting.lua", "Recipes.lua", "Skillup.lua", "Browse.lua", "Alerts.lua", "BagMarks.lua", "Tooltip.lua", "Switch.lua", "Commands.lua" }
+    "Ledger.lua", "Plan.lua", "Limits.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Crafting.lua", "ProfWindow.lua", "Recipes.lua", "Skillup.lua", "Browse.lua", "Alerts.lua", "BagMarks.lua", "Tooltip.lua", "Switch.lua", "Commands.lua" }
 local DIR = "addon/GreedyGoblin"
 
 M.items[2589] = { name = "Linen Cloth", sell = 13, commodity = true }
@@ -324,6 +324,16 @@ t = Tip({ id = 4306, guid = "x" }); check("another item's soulbound state doesn'
 held, M.items[7777], tsm.DBMarket[7777] = 7777, { name = "Bound Cloak", sell = 150, bind = 2, classID = 4 }, 2000
 t = Tip({ id = 7777 }); check("not soulbound yet: its market value", t:find("your realm=2000", 1, true), t)
 t = Tip({ id = 7777, guid = "x" }); check("soulbound: no auction prices", not t:find("Market", 1, true) and t:find("Sell to a merchant", 1, true), t)
+C_Item.IsBound = function() return false end
+local vest, plain = "|Hitem:7777::::::::44:1488:::1:12743:::::Player-1-0A:|h[Bound Cloak of Nature Protection]|h", "|Hitem:7777::::::::44:1488:::::::::|h[Bound Cloak]|h"
+GreedyGoblinDB.endings = GreedyGoblinDB.endings or {}; ns.EndingOf(vest); GreedyGoblinDB.endings.seen = { [7777] = { ["12743"] = { v = 4100, n = 5, t = time() } } }
+local chat = Tip({ id = 7777, hyperlink = vest }); check("an ending has its own price", chat:find("your realm=4100", 1, true), chat)
+C_Item.GetItemLinkByGUID = function() return vest end
+t = Tip({ id = 7777, guid = "x", hyperlink = plain }); check("in the bags the ending is missing in the link: the same price as in chat", t == chat, t)
+t = Tip({ id = 7777, guid = "x" }); check("no link at all: the same", t == chat, t)
+C_Item.GetItemLinkByGUID = function() return "secret" end
+t = Tip({ id = 7777, guid = "x", hyperlink = plain }); check("no ending to be found: the plain price", t:find("your realm=2000", 1, true), t)
+C_Item.GetItemLinkByGUID = nil
 C_Item.GetItemID = wasID
 check("values the game hides are left alone", Tip({ id = "secret" }) == "")
 check("an item the game doesn't know yet", Tip({ id = 424242 }) == "")

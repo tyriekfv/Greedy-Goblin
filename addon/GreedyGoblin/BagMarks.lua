@@ -34,7 +34,7 @@ function ns.BestUse(id, key, bound)
     if not bound then
         local market   -- gear with an ending: the price of that very ending
         if key then market = ns.EndingValue(id, key) else market = ns.PostPrice(id, ns.ValueOf(id)) end
-        local net = market and ns.PostNet(id, 1, sell, market)
+        local net = market and ns.PostNet(id, 1, sell, market, key)
         if net and net > best then use, best = "AH", net end
     end
     return use, best

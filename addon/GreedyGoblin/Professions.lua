@@ -83,6 +83,7 @@ local function ProfessionLines()
     return lines
 end
 
+ns.ProfessionLines = ProfessionLines
 local tried = {}   -- profession = when it was last opened from here
 local function FinishUpdate(scanned, missed)
     ns.updating = false
@@ -153,7 +154,7 @@ function ns.UpdateAll()
 end
 
 -- a profession window was opened (the game's or another addon's), or a recipe learned: read it along
-local lastRead, lastProf, waiting = 0, nil, false
+local lastRead, lastProf, waiting, again = 0, nil, false, false
 local function ReadAlong(tries)
     local T = C_TradeSkillUI
     if ns.updating or not T then return end
@@ -167,7 +168,10 @@ local function ReadAlong(tries)
     if T.IsTradeSkillReady and not T.IsTradeSkillReady() or T.IsDataSourceChanging and T.IsDataSourceChanging() then return Later() end
     local base = T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
     local prof = base and base.professionName
-    if prof == lastProf and GetTime() - lastRead < 5 then return end   -- the list also changes after every craft
+    if prof == lastProf and GetTime() - lastRead < 5 then      -- the list also changes after every craft: read once more when it calms down
+        if not again then again = true; C_Timer.After(5, function() again = false; ReadAlong() end) end
+        return
+    end
     if #(T.GetAllRecipeIDs() or {}) == 0 then return Later() end
     local ok, read = pcall(ScanModern, true)
     if ok and read then lastRead, lastProf = GetTime(), prof end

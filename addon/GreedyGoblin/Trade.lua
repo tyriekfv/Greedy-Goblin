@@ -216,6 +216,7 @@ local function BagEndings(id)
     end
     return out, any
 end
+ns.BagEndings = BagEndings
 
 ---------------------------------------------------------------------------
 -- Live search of one item (not a protected call; paced, retried like LiveScan.lua)

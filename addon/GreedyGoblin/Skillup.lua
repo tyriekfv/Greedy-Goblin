@@ -291,7 +291,12 @@ function ns.QueueStep(plan, s)
     if s.get and s.get.ah then
         table.insert(list, { r = { id = -2, name = "pattern", output = -2, minMade = 1, maxMade = 1, reagents = { { id = s.get.id, qty = 1 } } }, n = 1, who = plan.who })
     end
-    return ns.QueueMaterials(list)
+    local say = ns.QueueMaterials(list)
+    if say and r.id > 0 then
+        ns.SetCraft(r.id, s.n)
+        say = say .. string.format(" In the craft queue: %d x %s.", s.n, r.name)
+    end
+    return say
 end
 
 ---------------------------------------------------------------------------
@@ -340,10 +345,10 @@ local function CreateSkillup(w)
     p.only = FlatButton(p, "", 180, 24, function() p.known = not p.known; Again() end,
         "Learn new ones, too: recipes from a trainer, and patterns that save more than they cost.", false, "Which recipes")
     p.only:SetPoint("TOPLEFT", 362, -2)
-    p.queue = FlatButton(p, "Queue materials", 150, 24, function()
+    p.queue = FlatButton(p, "Queue this step", 150, 24, function()
         local s = p.plan and p.plan.steps[p.sel]
         if s then p.msg = ns.QueueStep(p.plan, s) or "The trade queue is busy: try again in a moment."; p.Refresh() end
-    end, "Puts what the marked step still needs into the trade queue. One step at a time: skill points are luck, so the next step may need more or less.", true)
+    end, "Puts what the marked step still needs into the trade queue, and the crafts into the craft queue of the profession window. One step at a time: skill points are luck, so the next step may need more or less.", true)
     p.queue:SetPoint("TOPRIGHT", 0, -2)
     p.sum = Text(p, "GameFontHighlight", W - 40)
     p.sum:SetPoint("TOPLEFT", 4, -36)

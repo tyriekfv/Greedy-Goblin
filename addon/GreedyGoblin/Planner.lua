@@ -17,9 +17,12 @@ ns.PLAN_TIP = "Scans the market (once every 15 min at most), decides for every i
 -- money (seen in the sale mails), so it is deposit * (1 / sale rate - 1); sale rate not known: one lost deposit.
 -- What came back unsold counts as well: after two rounds one in three sells. It doesn't get worse than that: cheap things that
 -- stack, like herbs, are worth another try as long as the fees leave more than a merchant pays
-function ns.PostNet(id, qty, sell, market)
-    local rate = math.min(ns.SalesOf and ns.SalesOf(id) or 0.5, 1 / (math.min(ns.CameBack(id), 2) + 1))
-    return ns.ResaleValue(id, market) * (1 - ns.AH_CUT) * qty - ns.Deposit(sell, market, qty) * (1 / math.min(1, math.max(rate, 0.05)) - 1)
+-- ending: market is the price of that very ending (ns.EndingValue, capped already). It may be far above the item's usual price,
+-- which is a blend of all endings: that is no sign of a pulled up price
+function ns.PostNet(id, qty, sell, market, ending)
+    local back = ns.CameBack(id, ending and ns.FullName(id, ending) or nil)
+    local rate = math.min(ns.SalesOf and ns.SalesOf(id) or 0.5, 1 / (math.min(back, 2) + 1))
+    return (ending and market or ns.ResaleValue(id, market)) * (1 - ns.AH_CUT) * qty - ns.Deposit(sell, market, qty) * (1 / math.min(1, math.max(rate, 0.05)) - 1)
 end
 
 -- single items that came back too often: only when that goes for every one in the bags, each with its own ending
@@ -36,6 +39,24 @@ local function GiveUp(id)
         end
     end
     return use, brings, back
+end
+
+-- gear with random endings: what each ending in the bags is worth. { { key, n, price } } of those worth posting and what they bring
+-- together; nil: none of them has an ending. An ending without a known price is tried when the blended price says so
+local function ByEnding(id, sell, blend)
+    local out, sum, any = {}, 0, false
+    for key, n in pairs(ns.BagEndings(id)) do
+        local ending = ns.EndingName(key) and key or nil
+        any = any or ending ~= nil
+        local value = ending and ns.EndingValue(id, ending)
+        local price = value or blend
+        if price and not ns.GivenUp(id, ending) and ns.PostNet(id, 1, sell, price, value and ending or nil) > sell then
+            table.insert(out, { key = key, n = n, price = price })
+            sum = sum + price * n
+        end
+    end
+    table.sort(out, function(a, b) if a.price ~= b.price then return a.price > b.price end return a.key < b.key end)
+    if any then return out, sum end
 end
 
 -- every item in the bags: { id, qty, market?, each, act, why }, best value first.
@@ -65,11 +86,20 @@ function ns.BagPlan()
             local use, brings, times = GiveUp(id)
             -- came back twice or more, and hardly one a day is sold anywhere: more fees won't change that
             local dud = back >= 2 and sell > 0 and (perDay or 0) < 1
+            local ends, sum
+            if gear and not use then ends, sum = ByEnding(id, sell, price) end
             if use then
                 local paid = ns.PaidFor(id)
                 e.act, e.each = use, brings
                 e.why = string.format("came back unsold %d times: %s", times, use == "de" and "disenchanting brings about " .. ns.Money(brings) or "a merchant pays " .. ns.Money(brings))
                     .. (paid and " (you paid " .. ns.Money(paid) .. ")" or "") .. ". Press Post to try again, or Keep"
+            elseif ends then
+                local n = 0
+                for _, x in ipairs(ends) do n = n + x.n end
+                if n > 0 then
+                    e.act, e.ends, e.each = "post", ends, math.floor(sum / qty)
+                    e.why = n < qty and string.format("%d of %d are worth posting, priced by their endings", n, qty) or "priced by its ending"
+                else e.each, e.why = 0, "gear that is not worth posting with these endings: decide yourself" end
             elseif back >= 2 and sell > 0 and not gear and (dud or net <= sell * qty) then
                 e.act, e.each, e.why = "vendor", sell, string.format("came back unsold %d times: a merchant pays %s each", back, ns.Money(sell))
             elseif market and net > sell * qty then e.act, e.why = "post", "the auction house pays more than a merchant"
@@ -92,18 +122,23 @@ end
 ns.PostQueued = PostQueued
 local function AddPost(e)
     if PostQueued(e.id) then return false end   -- also what was bought to resell: it has its own step
+    if e.ends then
+        for _, x in ipairs(e.ends) do table.insert(ns.TradeQueue().steps, { a = "post", id = e.id, var = x.key, qty = x.n, shown = x.price, src = "bags", why = "priced by its ending" }) end
+        return true
+    end
     table.insert(ns.TradeQueue().steps, { a = "post", id = e.id, qty = e.qty, price = e.market, shown = e.price, src = "bags", why = e.why })
     return true
 end
-local function RemoveStep(step)
+-- every post of an item: gear has one per ending
+local function RemovePosts(id)
     local steps = ns.TradeQueue().steps
-    for i, s in ipairs(steps) do if s == step then table.remove(steps, i); return end end
+    for i = #steps, 1, -1 do if steps[i].a == "post" and steps[i].id == id then table.remove(steps, i) end end
 end
 -- one item from the "My bags" tab: queue its post, or take it out again
 function ns.TogglePost(e)
     if ns.TradeBusy() then return end
     local s = PostQueued(e.id)
-    if s then RemoveStep(s) else AddPost(e) end
+    if s then RemovePosts(e.id) else AddPost(e) end
     ns.TradePrepare()
 end
 function ns.ToggleKeep(id)
@@ -113,8 +148,7 @@ function ns.ToggleKeep(id)
     if ns.RepaintBags then ns.RepaintBags() end
     local q = ns.TradeQueue()
     if k[id] then
-        local s = PostQueued(id)
-        if s then RemoveStep(s) end
+        RemovePosts(id)
         q.vendor[id] = nil
         if q.bagVendor then q.bagVendor[id] = nil end
         q.de[id] = nil

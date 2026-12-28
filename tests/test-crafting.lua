@@ -22,7 +22,7 @@ TSM_API = { GetCustomPriceValue = function(src, s)
     local v = tsm[name or src] and tsm[name or src][id]
     return v and math.floor(v * (tonumber(mul) or 1) + 0.5) or nil end }
 local ns = M.Load("addon/GreedyGoblin", { "Core.lua", "Inventory.lua", "Prices.lua", "Endings.lua", "Professions.lua", "MarketScan.lua", "LiveScan.lua", "AhLog.lua",
-    "Ledger.lua", "Plan.lua", "Limits.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Crafting.lua", "Recipes.lua", "Skillup.lua", "Browse.lua", "Alerts.lua", "BagMarks.lua", "Tooltip.lua", "Switch.lua", "Commands.lua" })
+    "Ledger.lua", "Plan.lua", "Limits.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Crafting.lua", "ProfWindow.lua", "Recipes.lua", "Skillup.lua", "Browse.lua", "Alerts.lua", "BagMarks.lua", "Tooltip.lua", "Switch.lua", "Commands.lua" })
 M.Fire("ADDON_LOADED", "GreedyGoblin"); M.Fire("PLAYER_LOGIN"); M.Run(1)
 
 io.write("reading recipes\n")
@@ -152,7 +152,7 @@ p.by:Click(); check("order: profit, no headings", p.by.label:GetText() == "Most 
 p.by:Click(); check("order: margin", p.by.label:GetText() == "Best margin")
 Pick(102); p.most:Click(); check("set to the best number", p.n == 20, p.n)
 p.add:Click(); Pick(104); p.add:Click(); p.tabMine:Click()
-check("my crafts: two lines", #ns.MyCrafts() == 2 and p.mine[1].name:GetText() == "20 x Bag" and p.tabMine.label:GetText() == "My crafts (2)", p.mine[1].name:GetText())
+check("my crafts: two lines", #ns.MyCrafts() == 2 and p.mine[1].name:GetText() == "20 x Bag" and p.tabMine.label:GetText() == "Craft queue (2)", p.mine[1].name:GetText())
 p.mine[2][1]:Click(); check("- takes one off", ns.MyCrafts()[2].n == 19)
 p.mine[2][3]:Click(); check("x takes it off the list", #ns.MyCrafts() == 1)
 p.queue:Click(); check("queue materials from the tab", #q.steps >= 1 and (p.say:GetText() or ""):find("trade queue"), p.say:GetText())

@@ -185,7 +185,7 @@ function M.Load(dir, files)
     for _, f in ipairs(M.frames) do if f._scripts and f._scripts.OnEvent then frame = f; break end end
     return ns
 end
-function M.Fire(event, a1, a2) frame._scripts.OnEvent(frame, event, a1, a2) end
+function M.Fire(event, a1, a2, a3) frame._scripts.OnEvent(frame, event, a1, a2, a3) end
 function M.SetMoney(m) M.money = m; M.Fire("PLAYER_MONEY") end
 function M.Last(n) return M.calls[#M.calls - (n or 0)] end
 function M.Printed(pat) for _, p in ipairs(M.printed) do if p:find(pat) then return true end end return false end

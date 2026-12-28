@@ -13,7 +13,7 @@ TSM_API = { GetCustomPriceValue = function(src, s)
     local v = tsm[name or src] and tsm[name or src][id]
     return v and math.floor(v * (tonumber(mul) or 1) + 0.5) or nil end }
 local ns = M.Load("addon/GreedyGoblin", { "Core.lua", "Inventory.lua", "Prices.lua", "Endings.lua", "Professions.lua", "MarketScan.lua", "LiveScan.lua", "AhLog.lua",
-    "Ledger.lua", "Plan.lua", "Limits.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Crafting.lua", "Recipes.lua", "Skillup.lua", "Browse.lua", "Alerts.lua", "BagMarks.lua", "Tooltip.lua", "Switch.lua", "Commands.lua" })
+    "Ledger.lua", "Plan.lua", "Limits.lua", "Trade.lua", "Planner.lua", "UI.lua", "AHFrame.lua", "Pages.lua", "Crafting.lua", "ProfWindow.lua", "Recipes.lua", "Skillup.lua", "Browse.lua", "Alerts.lua", "BagMarks.lua", "Tooltip.lua", "Switch.lua", "Commands.lua" })
 M.Fire("ADDON_LOADED", "GreedyGoblin"); M.Fire("PLAYER_LOGIN"); M.Run(1)
 
 io.write("the recipe list\n")
@@ -76,6 +76,8 @@ t.list.rows[at]:Click(); check("a click marks a step", t.sel == at and t.title:G
 t.queue:Click()
 local q, ids = ns.TradeQueue(), {}; for _, s in ipairs(q.steps) do ids[s.id] = s.qty end
 check("its materials and the pattern go into the queue", ids[6] == 1 and ids[1] == t.plan.steps[at].n and ids[2] == t.plan.steps[at].n, ids[1])
+check("and the crafts into the craft queue", ns.Crafts(3) == t.plan.steps[at].n, ns.Crafts(3))
+t.queue:Click(); check("pressed again: not twice", ns.Crafts(3) == t.plan.steps[at].n, ns.Crafts(3))
 GetProfessions = function() return 1 end; GetProfessionInfo = function() return "Knitting", 0, 30, 75 end
 t.Refresh(); check("skill went up: the plan starts there", t.plan.rank == 30 and t.plan.steps[1].from == 30)
 ns.RecipeBook("Knitting")[2].output = nil
