@@ -266,6 +266,9 @@ local function CreateQueuePage(w)
         c[8]:SetText(SRC[s.src] or s.src or "")
         if s == p.current then r.fill:SetColorTexture(unpack(C.now)) end
     end)
+    for _, r in ipairs(p.list.rows) do
+        r:SetScript("OnClick", function(self) local s = self.entry; if s and s.a == "post" and not ns.TradeParked(s) then ns.OpenAuction(s.id, s.var) end end)
+    end
     p.list.head:SetPoint("TOPLEFT", 0, -164)
     p.list.empty:SetText("Nothing to do yet. Press Make a plan: it scans the market, decides what to do with your bags and picks the best deals.")
 

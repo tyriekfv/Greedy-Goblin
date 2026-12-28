@@ -198,6 +198,12 @@ local function Slots(id, var)
     end
     return out
 end
+-- the ones that can be sold: not soulbound
+function ns.SellSlots(id, var)
+    local out = {}
+    for _, s in ipairs(Slots(id, var)) do if not IsBound(s[1], s[2]) then table.insert(out, s) end end
+    return out
+end
 BagCount = function(id, var)
     local n = 0
     for _, s in ipairs(Slots(id, var)) do n = n + s[3] end
@@ -794,6 +800,65 @@ local function PreparePost(s, res)
     end
 end
 
+---------------------------------------------------------------------------
+-- Posting by hand (Auction.lua): the player's own price and quantity, none of the queue's price rules
+---------------------------------------------------------------------------
+-- what others ask for an item now: cb(res, err, prices), see Search. A price check of the queue makes way for it
+function ns.LookUp(id, var, cb)
+    if not ns.ahOpen then return cb(nil, "the auction house is closed") end
+    if ns.live.busy or ns.marketBusy then return cb(nil, "a scan is running, try again when it is done") end
+    if ns.TradeBusy() then return cb(nil, "the trade queue is busy") end
+    if T.phase == "search" then T.fn = nil; Say("Press Next to go on.", "idle") end
+    Search(id, function(res, err)
+        local prices
+        if res and var then res.rows, prices = WithEnding(res.rows, var) end
+        cb(res, err, prices)
+    end)
+end
+-- the posting time (dur, or what the queue would take) and its deposit
+function ns.PostTerms(id, var, commodity, n, price, dur)
+    local at = ns.SellSlots(id, var)[1]
+    if not at then return dur end
+    local function calc(d)
+        if commodity then return C_AuctionHouse.CalculateCommodityDeposit(id, d, n) end
+        return C_AuctionHouse.CalculateItemDeposit(ItemLocation:CreateFromBagAndSlot(at[1], at[2]), d, 1)
+    end
+    if not dur then return Duration(price * n, calc) end
+    local ok, dep = pcall(calc, dur)
+    return dur, ok and tonumber(dep) or nil
+end
+-- one auction; only ever called inside the player's click. done() runs when the server confirms it. Returns true, or false and why not
+function ns.PostByHand(id, var, commodity, n, price, dur, done)
+    if not ns.ahOpen then return false, "Open the auction house first." end
+    if ns.TradeBusy() or ns.BrowseBusy and ns.BrowseBusy() then return false, "Wait until the current action is done." end
+    local at = ns.SellSlots(id, var)[1]
+    if not at then return false, "It is not in your bags any more." end
+    local loc = ItemLocation:CreateFromBagAndSlot(at[1], at[2])
+    if C_AuctionHouse.IsSellItemValid and not C_AuctionHouse.IsSellItemValid(loc, false) then return false, "The auction house doesn't take this item." end
+    local dep
+    dur, dep = ns.PostTerms(id, var, commodity, n, price, dur)
+    if dep and dep > GetMoney() then return false, "The deposit is " .. Money(dep) .. ", you have " .. Money(GetMoney()) .. "." end
+    S.cur, T.fn = nil, nil
+    ns.LedgerTag("deposit", id)
+    T.pending = { kind = "post", step = { a = "post", id = id, var = var, qty = n }, n = n, price = price, done = done }
+    ArmTimeout(T.pending)
+    local ok, err
+    if commodity then ok, err = pcall(C_AuctionHouse.PostCommodity, loc, dur, n, price)
+    else ok, err = pcall(C_AuctionHouse.PostItem, loc, dur, 1, nil, price) end
+    if not ok then T.pending = nil; Say("Press Next to go on.", "idle"); return false, tostring(err) end
+    Say("Posting...", "wait")
+    return true
+end
+-- prices the player chose: "Check my auctions" leaves those auctions alone
+local function HandKey(id, var, price) return id .. ":" .. (var or "") .. ":" .. price end
+local function ByHand(id, var, price) return (Q().byHand or {})[HandKey(id, var, price)] ~= nil end
+local function NoteByHand(id, var, price)
+    local q = Q()
+    q.byHand = q.byHand or {}
+    for k, t in pairs(q.byHand) do if time() - t > 3 * 86400 then q.byHand[k] = nil end end
+    q.byHand[HandKey(id, var, price)] = time()
+end
+
 local function Posted()
     local p = T.pending
     if not (p and p.kind == "post") then return end
@@ -803,6 +868,12 @@ local function Posted()
     AddListed(s.id, p.n)
     if q.resell[s.id] then q.resell[s.id] = math.max(0, q.resell[s.id] - p.n); if q.resell[s.id] == 0 then q.resell[s.id] = nil end end
     if s.qty <= 0 then Remove(s) end   -- otherwise the next check drops it when none are left in the bags
+    if p.done then   -- by hand: the queue waits for its own button
+        NoteByHand(s.id, s.var, p.price)
+        T.text, T.phase = "Press Next to go on.", "idle"
+        p.done()
+        return Note(string.format("posted %d x %s at %s.", p.n, StepName(s), Money(p.price)))
+    end
     Note(string.format("posted %d x %s at %s.", p.n, StepName(s), Money(p.price)))
     PrepareSoon(0.8)
 end
@@ -902,7 +973,8 @@ function ns.CheckUndercuts()
                     local top = math.max(price, PaidFloor(id) or 0)
                     for _, a in ipairs(mine) do
                         local unit = a[4]
-                        if unit and unit > top * 1.05 and unit * a[3] >= 10000 then
+                        if unit and ByHand(id, var, unit) then kept = kept + 1
+                        elseif unit and unit > top * 1.05 and unit * a[3] >= 10000 then
                             table.insert(steps, { a = "cancel", id = id, var = var, auction = a[1], qty = 1, price = math.floor(market), src = "undercut",
                                 why = string.format("your price %s is above %s %s: repost at that", Money(unit), price > market and "the lowest listing" or "market", Money(price)) })
                             cancels = cancels + 1

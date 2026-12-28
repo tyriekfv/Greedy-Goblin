@@ -23,6 +23,7 @@
 --   Recipes.lua      every recipe with its skill levels (made by tools/recipes.py)
 --   Skillup.lua      the Skill-up tab: the cheapest way to a higher skill
 --   Browse.lua       the Browse tab: search the auction house with filters and buy by hand
+--   Auction.lua      the Auction tab: post by hand, any quantity at any price
 --   Alerts.lua       a popup when an auction sells
 --   BagMarks.lua     AH / V / DE letters on the items in the bags
 --   Switch.lua       takes over from CraftAdvisor (its data, its key binding)

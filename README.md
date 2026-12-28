@@ -5,6 +5,7 @@ An auction house addon for World of Warcraft Forever: finds deals, plans what to
 - **Dashboard** - gold, profit of the last 7 days, and the **Make a plan** button
 - **Trade queue** - one press of Next = one buy, post or cancel, with the live price checked first
 - **Browse** - search the auction house by name, category, class, quality, level, item level and price, and buy by hand
+- **Auction** - post anything in your bags by hand: any quantity at any price, next to what others ask
 - **Deals** - snipes, gap flips, good endings, disenchant, to merchant: a tab each
 - **My bags** - what is worth posting, what a merchant pays more for, what you keep. Single items that keep coming back unsold go to a merchant or are disenchanted after 3 tries (or as many as you set)
 - **Crafting** - what each recipe of all your characters really earns: materials priced listing by listing, income at the realm's market value after the cut, how fast it sells, how many are worth making. Cooking, first aid and the like too, all together or one profession at a time
