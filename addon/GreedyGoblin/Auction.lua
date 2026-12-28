@@ -11,11 +11,12 @@ local C, W, Box, Text, FlatButton, Input = ui.C, ui.W, ui.Box, ui.Text, ui.FlatB
 local GetNumSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
 local GetSlotLink = (C_Container and C_Container.GetContainerItemLink) or GetContainerItemLink
 local LOOK_WAIT = 25          -- seconds until a look at the listings counts as failed
+local BIG_DEPOSIT = 0.05     -- a deposit over this part of the price is shown in orange
 local OTHERS = 8              -- lines of other sellers
 local GREY, RED, GREEN, GOLD = "|cffaaaaaa", "|cffff8a65", "|cff5fd38d", "|cffffd100"
 
 -- sel: key of the picked item. res: what others ask for it { commodity, rows }. auto: the price we filled in ourselves.
--- dur: the time the player picked. sure: the odd price that was pressed once. waiting: a post is under way
+-- dur: the time the player picked for this item, nil: ours. sure: the odd price that was pressed once. waiting: a post is under way
 local A = { msg = "" }
 ns.auction = A
 local page
@@ -87,7 +88,7 @@ end
 
 local function Pick(e)
     if A.waiting then return end
-    A.sel, A.sure, A.msg, A.auto = e.key, nil, "", e.each
+    A.sel, A.sure, A.msg, A.auto, A.dur = e.key, nil, "", e.each, nil
     page.qty:SetText(tostring(e.qty))
     SetPrice(e.each)
     Look()
@@ -269,8 +270,9 @@ local function CreateAuction(w)
 
         local odd, lines = price > 0 and Odd(e, price), {}
         if price > 0 and n > 0 then
-            lines[1] = string.format("%s in all, you get %s after the cut.%s", Money(price * n), Money(math.floor(price * n * (1 - ns.AH_CUT))),
-                dep and string.format(" Deposit %s%s.", Money(dep), n > now and " each" or "") or "")
+            local deposit = dep and string.format("Deposit %s%s.", Money(dep), n > now and " each" or "") or ""
+            if dep and dep > price * now * BIG_DEPOSIT then deposit = RED .. deposit .. "|r" end
+            lines[1] = string.format("%s in all, you get %s after the cut. %s", Money(price * n), Money(math.floor(price * n * (1 - ns.AH_CUT))), deposit)
             local paid = ns.PaidFor(e.id)
             if odd then lines[2] = RED .. odd .. "|r"
             elseif paid and price * (1 - ns.AH_CUT) < paid then lines[2] = RED .. "You paid about " .. Money(paid) .. " each: this is a loss.|r"

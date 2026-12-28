@@ -92,6 +92,23 @@ Price("5", "0", "0"); C_AuctionHouse.IsSellItemValid = function() return false e
 check("what the auction house refuses", #M.calls == calls and p.msg:GetText():find("doesn't take", 1, true)); C_AuctionHouse.IsSellItemValid = nil
 M.deposit8 = 9e9; p.post:Click(); check("a deposit you can't pay", #M.calls == calls and p.msg:GetText():find("The deposit is", 1, true), p.msg:GetText()); M.deposit8 = 50
 
+io.write("the time and the deposit\n")
+local deposit = M.Deposit
+M.bags[3] = M.bags[3] or {}
+M.bags[3][1], M.bags[3][2], M.bags[3][3] = { 7001, 1 }, { 7001, 1 }, { 7010, 1 }
+M.Deposit = function(d) return ({ 1000, 4000, 12000 })[d] end
+M.Fire("BAG_UPDATE_DELAYED"); M.Run(1)
+Row("Wildheart Gloves"):Click(); M.Run(8)
+check("a big deposit for 24 h: 8 h is picked", p.times[2].on and not p.times[3].on and not Info():find("|cffff8a65Deposit", 1, true), Info())
+p.times[3]:Click()
+check("24 h by hand: the deposit turns orange", p.times[3].on and Info():find("|cffff8a65Deposit", 1, true), Info())
+p.post:Click(); check("... and is what gets posted", M.Last()[1] == "PostItem" and M.Last()[4] == 3, M.Last()[4])
+M.bags[3][1] = nil; M.Fire("AUCTION_HOUSE_AUCTION_CREATED", 90); M.Run(1)
+check("the second one of the same item keeps it", p.times[3].on)
+Row("Odd Thing"):Click(); M.Run(8); Row("Wildheart Gloves"):Click(); M.Run(8)
+check("another item: back to our pick", p.times[2].on and not p.times[3].on)
+M.Deposit = deposit
+
 io.write("the gap price\n")
 local function Gap(worth, ...) local r = {}; for _, v in ipairs({ ... }) do r[#r + 1] = { v, 1 } end; return ns.GapPrice(r, worth) end
 check("no jump: none", Gap(100, 95, 100, 110) == nil)
